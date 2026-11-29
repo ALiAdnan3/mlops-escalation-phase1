@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: escalation-api
+  labels:
+    # kube-prometheus-stack only picks up ServiceMonitors whose labels match its release name.
+    # Default Helm release name used in the README is "kps"; change this if you named yours differently.
+    release: kps
+spec:
+  selector:
+    matchLabels:
+      app: escalation-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

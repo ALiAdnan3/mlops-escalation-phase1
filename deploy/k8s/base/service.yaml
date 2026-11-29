@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: escalation-api
+  labels:
+    app: escalation-api # the ServiceMonitor selects on this label
+spec:
+  type: ClusterIP
+  selector:
+    app: escalation-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

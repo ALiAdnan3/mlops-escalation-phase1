@@ -1,0 +1,7 @@
+# Optional component. The ServiceMonitor CRD only exists after kube-prometheus-stack is installed,
+# and `kubectl apply` fails on an unknown kind, so this is kept out of the base.
+# Enable it from an overlay with:  components: [../../components/servicemonitor]
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - servicemonitor.yaml

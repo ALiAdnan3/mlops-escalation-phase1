@@ -1,0 +1,21 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: escalation-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: escalation-api
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70 # of the 500m request; needs metrics-server (minikube addons enable metrics-server)
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120 # new pods take ~20s to load the model, so don't flap

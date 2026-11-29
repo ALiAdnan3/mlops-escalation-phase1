@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: Deployment
+      name: escalation-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      # The image is loaded straight into minikube (`minikube image load`), never pulled from a registry.
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target:
+      kind: Service
+      name: escalation-api
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: NodePort
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: escalation-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3
+# To also scrape with kube-prometheus-stack, uncomment:
+# components:
+#   - ../../components/servicemonitor

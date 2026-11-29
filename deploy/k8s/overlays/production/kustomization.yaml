@@ -1,0 +1,31 @@
+# EXAMPLE ONLY: shows how a real cluster would differ (registry image, more replicas, Ingress).
+# Replace <owner>, the tag and the host before using it. Not deployed as part of this project (D30).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ingress.yaml
+components:
+  - ../../components/servicemonitor # assumes kube-prometheus-stack is installed
+images:
+  - name: escalation-api
+    newName: ghcr.io/<owner>/mlops-escalation-phase1
+    newTag: 0.1.0 # a release tag from release.yml; pin a tag, never :latest
+patches:
+  - target:
+      kind: Deployment
+      name: escalation-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: escalation-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 8

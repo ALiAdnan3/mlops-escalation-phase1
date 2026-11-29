@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: escalation-api-config
+data:
+  MODEL_DIR: /app/models/champion
+  # No Ollama in the cluster by default; the API falls back to the extractive answer (D16).
+  LLM_ENABLED: "false"
+  LLM_BASE_URL: http://ollama:11434/v1
+  LLM_MODEL: llama3.2:3b
+  LLM_TIMEOUT_S: "20"
+  LOG_LEVEL: INFO
+  # Privacy default (D25): the prediction log keeps a hash, not raw text.
+  LOG_RAW_QUERIES: "false"
+  PREDICTION_LOG_PATH: /app/logs/predictions.jsonl
+  LANGSMITH_TRACING: "false"
