@@ -1,10 +1,28 @@
 # mlops-escalation-phase1
 
-Phase 1 of an autonomous customer-support system: given a customer query and a knowledge base of
-support answers, **retrieve** the best answers and **predict whether to escalate** to a human.
-This phase proves the ML pipeline is versioned, leak-free and reproducible.
+An autonomous customer-support system: given a customer query and a knowledge base (KB) of support answers,
+it **retrieves** the best answers and **decides whether to escalate** to a human. The decision comes from a
+trained, versioned, gated model, not from the LLM. Around it sits a production loop: serving API + UI with
+explanations, eval-gated CI/CD, live observability, and drift-triggered retraining with safe promotion and
+rollback.
 
 Pipeline (DVC): `ingest → validate → split → build_kb → baseline → train → evaluate → register`
+
+Design decisions, research sources and progress are recorded in
+[ARCHITECTURE_AND_DECISIONS.md](ARCHITECTURE_AND_DECISIONS.md).
+
+## Results (test split, scored once)
+
+| | baseline-bm25 (run #0) | champion (HGB on bge-small retrieval + query features) |
+| --- | ---: | ---: |
+| escalation F1 | 0.463 | **0.981** |
+| escalation PR-AUC | 0.554 | **0.999** |
+| intent_hit@1 / @5 | 0.723 / 0.908 | **0.903 / 0.977** |
+| MRR | 0.805 | **0.938** |
+
+Closed loop on a simulated new channel (SMS-style text): the champion drops to **F1 0.725** on the shifted
+test set; the retrained challenger reaches **0.848** without losing anything on the clean test set
+(0.987), so it is promoted. Details in [Closed loop](#closed-loop-drift--retrain--promote--rollback).
 
 ## Quick start
 
@@ -13,10 +31,21 @@ git clone https://github.com/ALiAdnan3/mlops-escalation-phase1.git
 cd mlops-escalation-phase1
 python -m venv .venv            # Python 3.11
 # Windows: .venv\Scripts\activate     Linux/macOS: source .venv/bin/activate
-pip install -r requirements.lock   # exact versions (requirements.txt = top-level pins)
-dvc repro                          # rebuilds everything; ingest downloads from Hugging Face, no account needed
+pip install -r requirements.lock   # exact versions; CPU-only torch (the lock carries the PyTorch CPU index)
+make reproduce                     # dvc repro -f + check against the registered metrics (tolerance 1e-3)
 pytest
 ```
+
+No `make` (Windows)? Run the lines under each Makefile target directly, e.g. `dvc repro -f` then
+`python scripts/reproduce_check.py`. Or reproduce fully inside Docker:
+
+```bash
+docker build --target reproduce -t escalation-reproduce .
+docker run --rm escalation-reproduce
+```
+
+`ingest` downloads from Hugging Face at a pinned revision and MLflow falls back to a local
+`sqlite:///mlflow.db`, so no account is needed anywhere.
 
 ## Data
 
@@ -110,14 +139,131 @@ runs `git pull && dvc pull` and confirms.
 
 Graders do not need DagsHub access: `dvc repro` regenerates all data from the pinned Hugging Face revision.
 
+## Primary model, tracking and registry (Member C)
+
+**Features** (`src/features.py`): queries and KB answers are embedded with a sentence-transformers model
+pinned to an HF commit (`params.yaml → features.embedders`), L2-normalised, exact cosine top-k in numpy
+(1,200 KB entries, so no vector DB). Per query: top-1 score, top-1 minus top-2, mean top-k, top-k intent
+agreement, query length, plus the query embedding. Retrieval scores alone can't catch R1/R2 (a complaint
+still retrieves a good answer), so the embedding is part of the input.
+
+**Training** (`train` stage): grid of 2 embedders (all-MiniLM-L6-v2, bge-small-en-v1.5) × top_k {5, 10}
+× {LogisticRegression C ∈ {0.1, 1, 10}, HistGradientBoosting}: 16 runs, each an MLflow run
+`train-<model>-<embedder>-k<k>-<hp>` with all params, `data_version`, seed, git SHA and val metrics. The
+threshold is tuned on val (max F1, like the baseline's tau); the champion is chosen on val F1. bge-small
+won every paired comparison (val F1 0.970-0.979 vs 0.964-0.970). Embeddings are cached in `.cache/`.
+
+**Evaluation gate** (`evaluate` stage): the saved artifact (exactly what is served) is scored on test once.
+The stage exits non-zero, which stops `dvc repro` and CI, unless the candidate beats the baseline's test
+F1, matches its intent_hit@1, and is not worse than the **production benchmark** by more than 0.005 on F1,
+PR-AUC and intent_hit@1. The benchmark is `reports/registered_metrics.json` from `main`, and the check only
+applies if it was measured on the same test file (md5). Outputs: `reports/candidate_metrics.json`,
+`reports/comparison.md`, `reports/figures/{confusion_matrix,pr_curve}.png`.
+
+**Registry** (`register` stage): the model directory is logged as an MLflow pyfunc (signature + input
+example), registered as `escalation-model`, tagged with data_version, git SHA and test metrics, and given
+the alias `champion` if it passes the champion/challenger policy (`src/promote.py`). Otherwise it gets
+`challenger`. MLflow deprecated stages in favour of aliases. The stage reloads
+`models:/escalation-model@champion` and predicts as a final check.
+
+Evidence: `make evidence` exports every MLflow run to `docs/submission/mlflow_runs.csv`.
+
+## Serving API + UI
+
+`make serve` (or `docker compose up`) → <http://localhost:8000> (UI) and <http://localhost:8000/docs> (OpenAPI).
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /v1/escalation` | decision, probability vs threshold, top-3 KB answers, retrieval features, **word-level explanation** |
+| `POST /v1/chat` | full turn: hands off to a human with a ticket id, or answers (LLM if enabled, else the best KB answer) |
+| `GET /v1/model` | live model version, threshold, embedder |
+| `GET /healthz`, `/readyz`, `/metrics` | liveness, readiness (model loaded), Prometheus |
+
+Explanations use occlusion: each word is removed in turn and the query re-scored, so users see which words
+pushed towards a human. That reads better than SHAP over 384 embedding dimensions. Latency on a laptop CPU:
+p50 31 ms / p95 48 ms without explanation, p50 110 ms with it.
+
+The API follows `models:/escalation-model@champion` and checks the alias every 30 s, so promotion and
+rollback go live without a restart. The baked-in `models/champion` is the fallback if the registry is down.
+The optional LLM (Ollama, `--profile llm`, or any OpenAI-compatible endpoint) only rephrases KB answers for
+queries the model cleared, with a timeout and an extractive fallback. LangSmith tracing turns on when
+`LANGSMITH_TRACING`/`LANGSMITH_API_KEY` are set.
+
+## Observability
+
+`make up` starts API, MLflow, trainer, Prometheus, Alertmanager, Pushgateway, Grafana, Loki and Alloy
+(`deploy/compose/README.md`). Grafana (<http://localhost:3000>) has two provisioned dashboards:
+**API overview** (request rate, 5xx ratio, p50/p95/p99 latency) and **Model behaviour & closed loop**
+(champion version, drift share vs threshold, retraining runs, escalation rate band, probability and
+retrieval-score distributions, logs). Alert rules (tested with `promtool test rules`): 5xx ratio, p95
+latency SLO, escalation rate outside 15-40 %, LLM fallback rate, `DriftDetected`, `RetrainFailed`, target down.
+
+## Closed loop: drift → retrain → promote / rollback
+
+```
+API prediction log ──► trainer drift job (Evidently, every 60 s) ──► Pushgateway ──► Prometheus
+      ▲                                                                                  │ DriftDetected
+      │ hot-swap by alias                                                                ▼
+MLflow registry ◄── promote / reject ◄── challenger vs champion ◄── retrain ◄── Alertmanager webhook
+```
+
+1. **Drift:** `python -m src.simulate traffic --url http://localhost:8000` replays test queries rewritten as
+   a new SMS-style channel (chat-speak, typos, no placeholders). Evidently compares the last 200
+   predictions (retrieval features + predicted probability) with the champion's reference;
+   `support_drift_share` goes past 0.5, `DriftDetected` fires, and Alertmanager calls the trainer.
+2. **New data:** `python -m src.simulate batch` writes a labelled batch from the new channel to
+   `data/new_batches/` (labels follow from the intent). Retraining refuses batches that fail validation.
+3. **Retrain:** the champion's config is refit on train + batches, the threshold re-tuned on val + shifted
+   val, and both models scored on the fixed clean test set and the shifted test set. Everything is logged
+   as an MLflow run `retrain-<timestamp>`, and the challenger is registered.
+4. **Promote or reject:** promoted only if no clean-test metric drops more than 0.005 *and* shifted F1
+   improves. The old champion keeps the alias `previous`.
+5. **Rollback:** `curl -X POST -H "X-Admin-Token: $ADMIN_TOKEN" localhost:8100/rollback` (or
+   `python -m src.promote rollback`) swaps `champion` and `previous`. The API follows within 30 s.
+
+Trainer status: `GET localhost:8100/status`; latest Evidently report: `GET localhost:8100/drift/report`.
+Step-by-step demo script: [docs/demo.md](docs/demo.md).
+
+## CI/CD
+
+| Workflow | Trigger | Does |
+| --- | --- | --- |
+| `ci.yml` | every PR + push to main | ruff → pytest → **data validation gate** (`dvc repro validate`) → **model evaluation gate** vs the production benchmark from main → register → reproduce check → serve image build + container smoke test + Trivy → gitleaks |
+| `deploy.yml` | CI succeeded on main | push `api` + `trainer` images to GHCR; SSH roll-out to the VM when `DEPLOY_*` secrets exist |
+| `release.yml` | tag `v*.*.*` | versioned image with SBOM + provenance |
+
+A model or data change that is worse than production fails `ci.yml`, so `deploy.yml` never runs for it.
+
+## Deployment
+
+- **Local / single VM:** `docker compose` (above). Cloud VM runbook with HTTPS (Caddy + sslip.io), sizing and
+  free-credit options: [deploy/cloud/README.md](deploy/cloud/README.md).
+- **Kubernetes:** kustomize manifests (probes, HPA, PDB, non-root, read-only rootfs, ServiceMonitor) for
+  minikube and a production example: [deploy/k8s/README.md](deploy/k8s/README.md).
+
+## Known limits
+
+- Bitext is templated, so escalation is easy in-distribution (F1 0.98). The shifted-channel experiment is
+  the more honest measure of robustness.
+- Retraining refits the decision layer on a frozen embedder and the train-only KB. That fixes escalation
+  under drift (shifted F1 0.725 → 0.848) but not retrieval (shifted intent_hit@1 stays 0.654). Fine-tuning
+  the embedder or adding new-channel KB answers is the next step.
+- Labels are a rule on the Bitext intent, so they are only as good as Bitext's intent annotation.
+- The prediction log stores derived features, not raw text (privacy), so drift is measured on features and
+  scores rather than on text.
+
 ## Repo layout
 
 ```
-data/{raw,interim,processed}/   DVC-tracked stage outputs
+data/{raw,interim,processed}/   DVC-tracked stage outputs; data/new_batches/ = labelled drift batches
 configs/schema.yaml             frozen intents/categories (A)
 configs/labels.yaml             frozen escalation rules R0-R3 (B)
 params.yaml                     one section per owner; global seed = 42
-src/                            one script per pipeline stage
-tests/                          schema, leakage, label, pipeline tests
-reports/                        validation.json, eda.md, split_report.json, baseline_metrics.json
+src/                            one script per pipeline stage + model.py, promote.py, drift.py, retrain.py
+src/service/                    FastAPI app, UI (static/index.html), telemetry, model store, LLM writer
+src/worker.py                   trainer service (drift loop, retraining, rollback)
+scripts/                        reproduce_check.py, export_runs.py
+deploy/compose/ deploy/k8s/ deploy/cloud/   observability configs, Kubernetes manifests, VM runbook
+tests/                          schema, leakage, label, features, service, closed-loop tests
+reports/                        validation, EDA, split, baseline/candidate/registered metrics, figures
 ```
