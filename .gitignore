@@ -31,3 +31,6 @@ Thumbs.db
 # Embedding cache, service logs
 .cache/
 logs/
+
+# Copied from main before `dvc repro` (production benchmark for the eval gate)
+reports/production_benchmark.json

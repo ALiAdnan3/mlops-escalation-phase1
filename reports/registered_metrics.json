@@ -1,0 +1,44 @@
+{
+  "registered_model": "escalation-model",
+  "version": "1",
+  "alias": "champion",
+  "aliases": {
+    "champion": 1,
+    "previous": null,
+    "challenger": null
+  },
+  "promotion": [
+    "no current champion"
+  ],
+  "tracking_uri": "sqlite:///mlflow.db",
+  "run_id": "5e97edf204eb4aef9e01a49ab583f1d2",
+  "model_version": "train-hgb-bge-small-k5-lr0.1-iter200-leaf_nodes31",
+  "data_version": "cf19e755955d",
+  "test_md5": "5d09b33aa03d68c1c7b57caaf12707be",
+  "threshold": 0.18449839943721094,
+  "val": {
+    "intent_hit_at_1": 0.913808,
+    "intent_hit_at_5": 0.979916,
+    "mrr": 0.943681,
+    "precision": 0.979028,
+    "recall": 0.979028,
+    "f1": 0.979028,
+    "pr_auc": 0.998524,
+    "recall_R1": 0.993333,
+    "recall_R2": 0.983278,
+    "recall_R3": 0.966667
+  },
+  "test": {
+    "intent_hit_at_1": 0.903046,
+    "intent_hit_at_5": 0.977368,
+    "mrr": 0.937539,
+    "precision": 0.978178,
+    "recall": 0.983779,
+    "f1": 0.980971,
+    "pr_auc": 0.998553,
+    "recall_R1": 0.996667,
+    "recall_R2": 0.983278,
+    "recall_R3": 0.975501
+  },
+  "registered_at": "2026-11-29T21:29:02+00:00"
+}

@@ -75,14 +75,61 @@ stages:
       - reports/baseline_metrics.json:
           cache: false
 
-  # train:                                  # Member C
-  #   cmd: python src/train.py
-  #   deps: [src/train.py, src/features.py, data/processed]
-  #   params: [seed, features, train]
+  train:                                    # Member C (one MLflow run per grid config)
+    cmd: python -m src.train
+    deps:
+      - src/train.py
+      - src/features.py
+      - src/model.py
+      - src/metrics.py
+      - src/tracking.py
+      - data/processed/train.parquet
+      - data/processed/val.parquet
+      - data/processed/test.parquet       # only hashed into data_version, never read for training
+      - data/processed/kb.parquet
+    params:
+      - seed
+      - features
+      - train
+      - mlflow
+    outs:
+      - models/champion
+      - reports/train_summary.json:
+          cache: false
 
-  # evaluate:                               # Member C
-  #   cmd: python src/evaluate.py
-  #   metrics: [{reports/registered_metrics.json: {cache: false}}]
+  evaluate:                                 # Member C (test scored once; non-zero exit = gate failed)
+    cmd: python -m src.evaluate
+    deps:
+      - src/evaluate.py
+      - src/model.py
+      - src/features.py
+      - src/metrics.py
+      - models/champion
+      - data/processed/val.parquet
+      - data/processed/test.parquet
+      - reports/baseline_metrics.json
+    params:
+      - evaluate
+      - mlflow
+    outs:
+      - reports/figures:
+          cache: false
+      - reports/comparison.md:
+          cache: false
+    metrics:
+      - reports/candidate_metrics.json:
+          cache: false
 
-  # register:                               # Member C
-  #   cmd: python src/register.py
+  register:                                 # Member C (escalation-model + alias champion)
+    cmd: python -m src.register
+    deps:
+      - src/register.py
+      - src/model.py
+      - models/champion
+      - reports/candidate_metrics.json
+    params:
+      - register
+      - mlflow
+    outs:
+      - reports/registered_metrics.json:
+          cache: false
