@@ -3,7 +3,7 @@
 pandas==2.2.3
 pyarrow==18.1.0
 pyyaml==6.0.2
-huggingface_hub==0.26.5
+huggingface_hub==2.5.0   # was 0.26.5; sentence-transformers 6 needs >=1.0. ingest output verified byte-identical (md5 ef4d4e2d...)
 pandera==0.21.1
 multimethod==1.12   # pandera 0.21 breaks with multimethod 2.x (removed `overload`)
 dvc==3.58.0
@@ -20,3 +20,20 @@ scipy==1.17.1
 rank_bm25==0.2.2
 mlflow==2.22.5      # 2.x: DagsHub-hosted registry with model stages (Staging); C confirms in C1
 sqlalchemy==2.0.43  # mlflow 2.22 cannot import sqlalchemy 2.1 (local sqlite fallback crashes)
+# --- features / training / registry (Member C) ---
+sentence-transformers==6.3.0
+transformers==5.24.1
+torch==2.15.0       # CPU build: requirements.lock is compiled with --torch-backend cpu
+joblib==1.6.0
+matplotlib==3.11.2  # confusion matrix + PR curve artifacts
+# --- serving + monitoring (final project) ---
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic-settings==2.16.3
+prometheus-client==0.26.0
+prometheus-fastapi-instrumentator==8.1.0
+httpx==0.29.0       # LLM calls (OpenAI-compatible) and FastAPI TestClient
+langsmith==0.16.3   # optional tracing; no-op without LANGSMITH_API_KEY
+evidently==0.7.23   # drift reports
+# --- dev ---
+ruff==0.17.6

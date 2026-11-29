@@ -52,6 +52,54 @@ baseline:
   tracking_uri: https://dagshub.com/ALiAdnan3/mlops-escalation-phase1.mlflow
 
 # ---- Member C: features, training, evaluation, registry ----
-features: {}
-train: {}
-evaluate: {}
+mlflow:                          # shared by train / evaluate / register (baseline keeps its own copy above)
+  experiment: escalation-phase1
+  tracking_uri: https://dagshub.com/ALiAdnan3/mlops-escalation-phase1.mlflow
+  registered_model: escalation-model
+
+features:
+  cache_dir: .cache/embeddings   # git-ignored; makes the sweep re-use embeddings across configs
+  batch_size: 128
+  embedders:                     # pinned HF commits: a silent upstream update must not change our metrics
+    minilm:
+      name: sentence-transformers/all-MiniLM-L6-v2
+      revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+      query_prefix: ""
+    bge-small:
+      name: BAAI/bge-small-en-v1.5
+      revision: 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+      query_prefix: "Represent this sentence for searching relevant passages: "   # from the model card
+
+train:
+  splits_dir: data/processed
+  kb: data/processed/kb.parquet
+  output_dir: models/champion
+  summary: reports/train_summary.json
+  threshold_quantiles: 101       # candidate thresholds = quantiles of val probabilities (same idea as baseline tau)
+  grid:                          # kept small on purpose: 2 x 2 x 4 = 16 runs
+    embedder: [minilm, bge-small]
+    top_k: [5, 10]
+    classifiers:
+      logreg:
+        - {C: 0.1}
+        - {C: 1.0}
+        - {C: 10.0}
+      hgb:
+        - {learning_rate: 0.1, max_iter: 200, max_leaf_nodes: 31}
+
+evaluate:
+  model_dir: models/champion
+  splits_dir: data/processed
+  baseline_metrics: reports/baseline_metrics.json
+  # champion's metrics from main (CI/Makefile copy it here before `dvc repro`); gate vs it is skipped if absent
+  benchmark: reports/production_benchmark.json
+  tolerance: 0.005               # allowed drop vs the production benchmark (CPU float noise across machines)
+  metrics: reports/candidate_metrics.json
+  comparison: reports/comparison.md
+  figures_dir: reports/figures
+
+register:
+  model_dir: models/champion
+  candidate_metrics: reports/candidate_metrics.json
+  output: reports/registered_metrics.json
+  alias: champion

@@ -2,7 +2,7 @@
 # (they are plain shell lines) from Git Bash or PowerShell.
 PY ?= python
 
-.PHONY: install lint test reproduce reproduce-check serve up up-llm down evidence
+.PHONY: install lint test reproduce reproduce-check serve up up-llm down evidence lock
 
 install:            ## exact versions used for the registered run
 	$(PY) -m pip install -r requirements.lock
@@ -37,3 +37,7 @@ down:
 
 evidence:           ## MLflow runs -> docs/submission/mlflow_runs.csv
 	$(PY) scripts/export_runs.py
+
+lock:               ## re-pin requirements.lock (CPU torch on Linux/Windows; the extra index line is needed by pip)
+	uv pip compile requirements.txt --universal --python-version 3.11 --torch-backend cpu --emit-index-url -o requirements.lock
+	sed -i '/^--index-url/a --extra-index-url https://download.pytorch.org/whl/cpu' requirements.lock
