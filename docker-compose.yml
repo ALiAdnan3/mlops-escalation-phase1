@@ -179,9 +179,21 @@ services:
     logging: *default-logging
 
   # ---- logs ----
+  # Loki 3.6 is distroless and runs as uid 10001 with no /loki of its own, so a fresh named volume is
+  # root-owned and Loki can't write to it. This one-shot hands the volume over (Loki itself stays non-root).
+  loki-init:
+    image: busybox:1.37
+    command: ["chown", "-R", "10001:10001", "/loki"]
+    volumes:
+      - loki-data:/loki
+    restart: "no"
+
   loki:
     image: grafana/loki:3.6.0
     command: ["-config.file=/etc/loki/loki.yml"]
+    depends_on:
+      loki-init:
+        condition: service_completed_successfully
     ports:
       - "3100:3100"
     volumes:

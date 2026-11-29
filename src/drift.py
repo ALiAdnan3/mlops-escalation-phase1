@@ -49,8 +49,11 @@ def compute_drift(reference: pd.DataFrame, current: pd.DataFrame, drift_share: f
     from evidently import Report
     from evidently.presets import DataDriftPreset
 
-    snapshot = Report([DataDriftPreset(drift_share=drift_share)]).run(current_data=current[COLUMNS],
-                                                                      reference_data=reference[COLUMNS])
+    # K-S test (p < 0.05) on purpose: with >1000 reference rows Evidently defaults to a normed Wasserstein
+    # distance (threshold 0.1), which flagged ~0.5 of the columns on *clean* 150-200 sample windows. K-S
+    # accounts for sample size: clean windows measured 0-0.17 drift share, shifted ones 1.0.
+    snapshot = Report([DataDriftPreset(drift_share=drift_share, num_method="ks")]).run(
+        current_data=current[COLUMNS], reference_data=reference[COLUMNS])
     metrics = snapshot.dict()["metrics"]
     summary = next(m for m in metrics if m["metric_name"].startswith("DriftedColumnsCount"))["value"]
     columns = {m["config"]["column"]: {"score": float(m["value"]), "method": m["config"]["method"],
