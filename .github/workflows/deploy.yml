@@ -1,0 +1,101 @@
+name: Deploy
+
+# Runs only after CI succeeded on main. CI includes the data-validation and model-evaluation gates, so a
+# model that is worse than production never reaches this workflow: that is the deployment block.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false   # never interrupt a deploy halfway
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository }}
+
+jobs:
+  images:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      actions: read           # download the artifact of the CI run that triggered us
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      # the exact model that passed the gate (models/champion, data/processed, reports)
+      - uses: actions/download-artifact@v5
+        with:
+          name: pipeline-output
+          path: .
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - id: tag
+        run: echo "tag=sha-${GITHUB_SHA_SHORT}" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_SHA_SHORT: ${{ github.event.workflow_run.head_sha }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build + push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: serve
+          push: true
+          tags: ${{ env.REGISTRY }}/api:${{ steps.tag.outputs.tag }},${{ env.REGISTRY }}/api:latest
+          cache-from: type=gha,scope=serve
+          cache-to: type=gha,mode=max,scope=serve
+      - name: Build + push trainer image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: trainer
+          push: true
+          tags: ${{ env.REGISTRY }}/trainer:${{ steps.tag.outputs.tag }},${{ env.REGISTRY }}/trainer:latest
+          cache-from: type=gha,scope=trainer
+          cache-to: type=gha,mode=max,scope=trainer
+
+  # Pull-based deploy to one VM running docker compose (see deploy/cloud/README.md).
+  # Skipped cleanly until the DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY secrets exist.
+  vm:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production   # add required reviewers here for a manual approval step
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+    steps:
+      - name: Skip when no deploy target is configured
+        if: env.DEPLOY_HOST == ''
+        run: echo "DEPLOY_HOST secret not set; images are in GHCR, nothing deployed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Roll out on the VM
+        if: env.DEPLOY_HOST != ''
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/escalation
+            git fetch --quiet origin main && git checkout --quiet ${{ github.event.workflow_run.head_sha }}
+            export IMAGE_TAG=${{ needs.images.outputs.tag }} REGISTRY=${{ env.REGISTRY }}
+            docker compose -f docker-compose.yml -f deploy/compose/docker-compose.prod.yml pull api trainer bootstrap
+            docker compose -f docker-compose.yml -f deploy/compose/docker-compose.prod.yml up -d --remove-orphans
+            # smoke test; on failure the previous images are still tagged, `IMAGE_TAG=<old> ... up -d` rolls back
+            for i in $(seq 1 40); do curl -fsS localhost:${API_PORT:-8000}/readyz && exit 0; sleep 3; done
+            docker compose logs --tail 100 api; exit 1

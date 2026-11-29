@@ -72,8 +72,27 @@ jobs:
           restore-keys: ml-cache-
 
       # ingest pulls from Hugging Face, so no DVC credentials are needed here.
-      - name: Rebuild the pipeline
-        run: dvc repro
+      - name: Data validation gate (Pandera schema + quality checks)
+        run: dvc repro validate
+
+      # The production benchmark is the champion's metrics as committed on main. evaluate compares the
+      # candidate against it on the same fixed test set (same md5) and exits non-zero if it is worse.
+      - name: Fetch production benchmark from main
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then BASE=origin/main; else BASE=HEAD~1; fi
+          git show "$BASE:reports/registered_metrics.json" > reports/production_benchmark.json             || { echo "no benchmark on $BASE yet, gate compares with the baseline only"; rm -f reports/production_benchmark.json; }
+
+      - name: Train + model evaluation gate (blocks merge/deploy if worse than production)
+        run: dvc repro evaluate
+
+      - name: Gate report
+        if: always()
+        run: cat reports/comparison.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Register (local sqlite registry in CI)
+        run: dvc repro register
 
       - name: Check metrics against the committed registered run
         run: python scripts/reproduce_check.py
@@ -93,6 +112,7 @@ jobs:
           name: pipeline-output
           path: |
             models/champion
+            data/processed
             reports/
           if-no-files-found: error
           retention-days: 7

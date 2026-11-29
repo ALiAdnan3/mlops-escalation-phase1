@@ -1,0 +1,12 @@
+# Production override: run the images CI built and pushed to GHCR instead of building on the VM.
+#   REGISTRY=ghcr.io/<owner>/<repo> IMAGE_TAG=sha-<commit> \
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.prod.yml up -d
+services:
+  api:
+    image: ${REGISTRY:?set REGISTRY}/api:${IMAGE_TAG:-latest}
+    build: !reset null
+  bootstrap:
+    image: ${REGISTRY:?set REGISTRY}/trainer:${IMAGE_TAG:-latest}
+    build: !reset null
+  trainer:
+    image: ${REGISTRY:?set REGISTRY}/trainer:${IMAGE_TAG:-latest}
