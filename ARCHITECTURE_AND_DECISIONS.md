@@ -5,7 +5,7 @@ choice and why, and progress per module. Update it at the end of every Plan -> C
 
 - **Branch:** `rough-dev` (local only, never pushed)
 - **Started:** 2026-11-30
-- **Status:** plan awaiting review. No application code yet.
+- **Status:** Phase 1 complete and the final-brief system built (M0-M12). All local checks pass; the cloud deploy needs your account (see section 11).
 
 ---
 
@@ -130,7 +130,9 @@ Dockerfile  docker-compose.yml  Makefile  pyproject.toml (tool config only)
 | Metrics (custom) | `support_escalation_decisions_total{decision="escalate"\|"answer"}`; `support_escalation_probability` histogram (buckets 0.1..1.0); `support_retrieval_top1_score` histogram (cosine, buckets 0.05..1.0); `support_answers_total{source="llm"\|"extractive"\|"handoff"}`; `support_llm_requests_total{outcome="ok"\|"timeout"\|"error"}`; `support_llm_latency_seconds` histogram; `support_tool_calls_total{tool,outcome}`; `support_model_info{model_version,data_version,git_sha}` = 1 |
 | Drift metrics (Pushgateway, job `drift_monitor`) | `support_drift_share`, `support_drift_detected` (0/1), `support_drift_last_run_timestamp_seconds` |
 | Logs | JSON lines on stdout: `ts, level, logger, msg, request_id, route, status, latency_ms, decision, model_version` |
-| Compose ports | api 8000, prometheus 9090, alertmanager 9093, pushgateway 9091, grafana 3000, loki 3100, alloy 12345, ollama 11434 (profile `llm`) |
+| Compose ports | api `${API_PORT:-8000}`, mlflow 5000, trainer 127.0.0.1:8100, prometheus 9090, alertmanager 9093, pushgateway 9091, grafana 3000, loki 3100, alloy 12345, ollama 11434 (profile `llm`) |
+| Trainer metrics | `support_retrain_runs_total{outcome="promoted"\|"rejected"\|"failed"}`, `support_retrain_duration_seconds`, `support_retrain_in_progress`, `support_registry_champion_version` |
+| Registry | `escalation-model`; aliases `champion` (served), `previous` (rollback target), `challenger` (rejected / pending) |
 | Escalation-rate alert band | 0.15 to 0.40 (offline rate is 0.26) |
 
 ---
@@ -162,10 +164,10 @@ Format: decision, alternatives considered, why. "Frozen" means it came from the 
 | --- | --- | --- | --- |
 | D13 | **FastAPI + Uvicorn**, Pydantic v2 schemas, `pydantic-settings` for config | BentoML, Flask, MLflow `models serve` | Industry default for Python ML APIs. Typed request/response, OpenAPI docs for free. MLflow serve can't host the agent logic. |
 | D14 | **Model is baked into the image** from `models/champion/` (pulled by DVC in CI) and records its registry version | load `models:/escalation-model@champion` at startup | Containers start offline and reproducibly. Rollback = deploy the previous image tag. Registry loading stays available via `MODEL_URI`. |
-| D15 | **LLM: Ollama, OpenAI-compatible API, default `llama3.2:3b`** (configurable, e.g. `mistral`) | Groq/OpenAI APIs, vLLM | Proposal says Llama/Mistral via Ollama. Free, local, no key. A 3B model is realistic on CPU. Any OpenAI-compatible provider can be swapped in through `LLM_BASE_URL`. |
+| D15 | **LLM: Ollama, OpenAI-compatible API, default `llama3.2:3b`** (configurable, e.g. `mistral`), called with plain `httpx` (no LangChain) | Groq/OpenAI APIs, vLLM | Proposal says Llama/Mistral via Ollama. Free, local, no key. A 3B model is realistic on CPU. Any OpenAI-compatible provider can be swapped in through `LLM_BASE_URL`. |
 | D16 | **Graceful degradation:** if the LLM is unreachable or slow (timeout), return the top KB answer verbatim and count it in a metric | fail the request | The system has to keep working in CI, on a laptop without Ollama, and during an LLM outage. |
-| D17 | **Agent: LangGraph**, with three nodes: escalation gate (ML model), retrieve-and-answer (LLM + tools), handoff | hand-written loop, CrewAI, AutoGen | Proposal says multi-agent with tool-calling. LangGraph (MIT) is the common choice for this, gives an explicit inspectable graph, and LangSmith traces it with no extra code. The gate stays a plain function, not an LLM call. |
-| D18 | **Tools are mock backends over a seeded SQLite DB** (`get_order_status`, `get_refund_status`, `create_ticket`) | real e-commerce API | There's no real backend. Tools sit behind an interface so a real API can replace them later. |
+| D17 | **(Deferred after the TA brief)** **Agent: LangGraph**, with three nodes: escalation gate (ML model), retrieve-and-answer (LLM + tools), handoff | hand-written loop, CrewAI, AutoGen | Proposal says multi-agent with tool-calling. LangGraph (MIT) is the common choice for this, gives an explicit inspectable graph, and LangSmith traces it with no extra code. The gate stays a plain function, not an LLM call. |
+| D18 | **(Deferred)** **Tools are mock backends over a seeded SQLite DB** (`get_order_status`, `get_refund_status`, `create_ticket`) | real e-commerce API | There's no real backend. Tools sit behind an interface so a real API can replace them later. |
 | D19 | **LLM tracing: LangSmith, opt-in** via `LANGSMITH_TRACING` / `LANGSMITH_API_KEY`; off and no-op when unset. **Langfuse (MIT, self-hosted) is the fully free alternative** | Arize Phoenix (Elastic License, source-available) | You named LangSmith, and its free tier is enough for a demo. Without a key nothing breaks. Langfuse is the drop-in if the team wants zero SaaS; ClickHouse acquired it in Jan 2026 and committed to keeping it open source. |
 
 ### 3.3 Observability
@@ -184,12 +186,27 @@ Format: decision, alternatives considered, why. "Frozen" means it came from the 
 | # | Decision | Alternatives | Why |
 | --- | --- | --- | --- |
 | D26 | **Docker: `python:3.11-slim`, multi-stage, CPU-only torch wheel, non-root, HEALTHCHECK** | full python image, conda | Smaller image and attack surface. CPU torch avoids roughly 2 GB of CUDA libraries. |
-| D27 | **`docker compose` is the main deployment** (api, prometheus, grafana, loki, alloy, alertmanager; `ollama` under a compose profile) | Kubernetes first | One command, runs on a laptop or one VM, and is what we can fully test here. |
+| D27 | **`docker compose` is the main deployment** (api, mlflow registry, bootstrap, trainer, prometheus, alertmanager, pushgateway, grafana, loki, alloy; `ollama` under a compose profile) | Kubernetes first | One command, runs on a laptop or one VM, and is what we can fully test here. |
 | D28 | **Kubernetes: kustomize manifests** (Deployment, Service, HPA, probes, ConfigMap), tested on **minikube** (installed); monitoring via the `kube-prometheus-stack` Helm chart + ServiceMonitor | kind (best for CI), k3d (fastest) | Minikube is already on this machine. Same manifests run on any cluster. Helm isn't installed, so the chart step stays documented until Helm is installed. |
 | D29 | **CI: GitHub Actions**: ruff lint/format, pytest, `dvc repro` on a PR with `dvc metrics diff` in the job summary, docker build + smoke test, gitleaks. **Release:** on tag, push the image to GHCR (`docker/metadata-action`, GHA layer cache) | Jenkins, GitLab CI, CML | Free for public repos and where the repo lives. GHCR is free for public images. Plain `dvc metrics diff` covers what CML's report adds, without the extra dependency. |
-| D30 | **Free cloud target: documented, not deployed.** Render free tier (sleeps after 15 min, 5 GB bandwidth since Apr 2026); HF Docker Spaces (sources conflict on whether it's still free) | Fly.io (no free tier since Oct 2024) | All workflows stay local (no pushing). Check pricing pages before choosing. |
+| D30 | **Cloud: one VM (Azure for Students / GCP trial / AWS credits) running the same compose stack + Caddy (HTTPS via `<ip>.sslip.io`), images pulled from GHCR by `deploy.yml`.** Managed PaaS options: Render free tier Render free tier (sleeps after 15 min, 5 GB bandwidth since Apr 2026); HF Docker Spaces (sources conflict on whether it's still free) | Fly.io (no free tier since Oct 2024) | All workflows stay local (no pushing). Check pricing pages before choosing. |
 | D31 | **Lint/format: ruff**, config in `pyproject.toml`; `pre-commit` runs ruff + basic hygiene hooks | black + flake8 + isort | One fast tool replaces three. `pytest.ini` stays as is. |
 | D32 | **Load test: Locust**, SLO targets: `/v1/escalation` p95 < 300 ms on CPU; `/v1/chat` p95 < 8 s with a CPU LLM | k6, JMeter | Python, so tests share the request schemas. |
+
+### 3.5 Decisions made while building (2026-11-30)
+
+| # | Decision | Alternatives | Why |
+| --- | --- | --- | --- |
+| D33 | **Explanations by word occlusion** (+ probability vs threshold, retrieval features, top-k KB answers) | SHAP KernelExplainer, LIME | Model-agnostic, needs no extra dependency, and reads naturally for end users. SHAP values on 384 embedding dimensions mean nothing to a person. Cost: one extra embedding per word (p50 110 ms with explanation). |
+| D34 | **UI = one static HTML/JS page served by FastAPI** | Streamlit, Gradio, React | One container and one URL, no build step, same origin (no CORS). Streamlit/Gradio would add a second service for a single page. |
+| D35 | **MLflow server inside compose as the live registry**; the API follows `@champion` by polling (30 s) plus a push `/admin/reload` from the trainer | DagsHub registry at runtime; restart on promotion | Promotion and rollback become alias moves with no redeploy. Works offline. DagsHub stays the team's experiment-tracking target. |
+| D36 | **Drift reference = the champion's own scores on its threshold-tuning data** (val, or val + shifted val after a drift retrain) | training data; a fixed snapshot | "Drift" then means "traffic no longer looks like what this model was tuned on". After a promotion the reference moves with the model, so the alert resolves. |
+| D37 | **Simulated drift = a new SMS/chat channel** (chat-speak, typos, dropped vowels, no placeholders), applied deterministically to Bitext queries | random noise; a held-out intent | Labels stay correct (they follow from the intent). It hurts the champion for real (F1 0.981 → 0.725), and a labelled batch of it is a realistic retraining input ("agents labelled the new channel's tickets"). |
+| D38 | **Promotion policy:** challenger must not drop >0.005 on any clean-test metric (F1, PR-AUC, hit@1) **and** must beat the champion on shifted-test F1 | promote on validation only; manual approval | Safe: the fixed test set guards against regressions, and the shifted set proves the retrain was worth it. Manual approval stays possible through the `production` GitHub environment. |
+| D39 | **Retraining refits the decision layer only** (frozen embedder + train-only KB) | fine-tune the embedder | Fast (about 2 min on CPU), deterministic, no KB leakage. Limitation: retrieval quality under drift doesn't improve (see README known limits). |
+| D40 | **`requirements.lock` compiled with uv's CPU torch backend, with the PyTorch CPU index written into the file** | separate install step | A plain `pip install -r requirements.lock` gets CPU torch everywhere (CI, Docker, Windows), with no 2 GB of CUDA wheels. `make lock` regenerates it. |
+| D41 | **`huggingface_hub` 0.26.5 → 2.5.0** (A's pin) | old sentence-transformers 3.x | sentence-transformers 6 / transformers 5 need hub ≥1.0. Verified: `dvc repro -f ingest` produced a byte-identical `bitext.parquet` (md5 `ef4d4e2d…`). |
+| D42 | **Trainer = one FastAPI worker** (drift loop thread + alert webhook + retrain + rollback) | separate cron drift job + retrain job | Fewer moving parts. The trigger still goes through Prometheus → Alertmanager, so it is visible and testable. Single-flight lock + 15-min cooldown against alert storms. |
 
 ---
 
@@ -292,6 +309,15 @@ default). **Traces:** LangSmith for agent/LLM steps when enabled.
 | Date | Module | Result |
 | --- | --- | --- |
 | 2026-11-30 | setup | `rough-dev` created from `main` (a96b9d6). 40 tests pass, DVC up to date. Plan written. |
+| 2026-11-30 | M0 | ruff config, Makefile, pre-commit, `.env.example`, interface contract. Existing code lint-clean (one per-file ignore for B's `kb.py`, to avoid a cosmetic stage-hash change). |
+| 2026-11-30 | M1 | `src/tracking.py`; baseline refactored onto it. `dvc repro baseline`: metrics **byte-identical**. |
+| 2026-11-30 | M2 | features + `EscalationModel` artifact; 8 unit tests with a fake encoder. |
+| 2026-11-30 | M3 | 16-run sweep logged to MLflow. Champion `train-hgb-bge-small-k5` val F1 **0.979** (baseline 0.440). bge-small beat MiniLM in all 8 paired configs, matching the MTEB research. |
+| 2026-11-30 | M4 | Test scored once: F1 **0.981**, PR-AUC 0.999, hit@1 0.903 (baseline 0.463 / 0.554 / 0.723). Gate passed. |
+| 2026-11-30 | M5/M6 | `escalation-model` v1 registered, alias `champion`, reloads and predicts. reproduce check, runs export. |
+| 2026-11-30 | M7 | API + UI. 13 API tests. Real model: p50 31 ms / p95 48 ms (no explanation), p50 109 ms with explanation. (Windows `localhost` adds ~200 ms through IPv6 fallback; 127.0.0.1 doesn't.) |
+| 2026-11-30 | M8-M11 | Dockerfile (3 targets), drift simulation + Evidently monitor, trainer, bootstrap, CI eval gate, deploy workflow. Local closed loop: shifted F1 0.725 → **0.848**, clean F1 0.981 → 0.987, **promoted v2**; rollback v2→v1→v2 verified. 82 tests pass. promtool/amtool/actionlint/compose config all pass. |
+| 2026-11-30 | M12 | Cloud VM kit (Caddy + sslip.io, setup script, runbook), closed-loop Grafana panels, README, demo script. |
 
 ---
 
@@ -320,7 +346,10 @@ Searches run 2026-11-30 to check that choices are current. Findings that changed
 | Item | Plan |
 | --- | --- |
 | DagsHub alias API may not work | `register.py` checks for it and falls back to a `champion=true` version tag; logged in this doc |
-| Torch CPU wheel makes the image large (~1 GB) | Multi-stage build, CPU index URL. fastembed (ONNX) is the fallback if the size hurts, at the cost of matching embeddings exactly between train and serve |
+| Torch CPU wheel makes the image large (measured: serve image 2.77 GB uncompressed, torch alone 814 MB; no CUDA) | Multi-stage build, CPU index URL. fastembed (ONNX) is the fallback if the size hurts, at the cost of matching embeddings exactly between train and serve |
 | Templated data makes the escalation task easy (expect very high F1) | State it plainly in the README's known limits; the grouping already removes trivial copies |
 | Ollama on CPU is slow on the first (cold) reply | Warm-up call at startup, timeout + extractive fallback (D16) |
 | Minikube may not start on this machine (Docker driver) | Manifests are still delivered and validated with `kubectl apply --dry-run=client` |
+| **Live URL needs a cloud account (yours)** | Everything is scripted (`deploy/cloud/`). Create the VM, run `setup-vm.sh`, set the `DEPLOY_*` secrets. Not done here: it needs your credentials and it publishes the service. |
+| **Pushing to GitHub** (needed for CI/deploy to run) | Not done, per your instruction. CI/deploy workflows are lint-checked locally (actionlint) but have never run on GitHub. |
+| Port 8000 is used by another local app on this machine | Compose host port is `API_PORT` (default 8000); local tests used 8001. |
