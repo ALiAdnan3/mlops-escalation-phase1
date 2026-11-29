@@ -1,14 +1,22 @@
-# Minimal setup: everything goes to a receiver that does nothing, so alerts show up in
-# the Alertmanager UI (http://localhost:9093) without needing a notification target.
+# Alerts show up in the Alertmanager UI (http://localhost:9093). DriftDetected is also sent to the
+# trainer, which starts a retraining run (closed loop); everything else goes to a no-op receiver.
 route:
   receiver: "null"
   group_by: ["alertname", "job"]
   group_wait: 30s
   group_interval: 5m
   repeat_interval: 4h
+  routes:
+    - matchers: ['alertname="DriftDetected"']
+      receiver: trainer
+      group_wait: 10s           # react quickly; the trainer has its own cooldown against repeats
 
 receivers:
   - name: "null"
+  - name: trainer
+    webhook_configs:
+      - url: http://trainer:8100/alerts
+        send_resolved: false
 
   # Example webhook receiver (Slack-compatible relay, n8n, ...). Keep real URLs out of
   # git: mount a separate file and use url_file instead of url.

@@ -81,4 +81,12 @@ groups:
           severity: warning
         annotations:
           summary: "Data drift flagged by drift_monitor"
-          description: "drift_monitor reports drift (support_drift_detected == 1). Check support_drift_share and the latest Evidently report."
+          description: "drift_monitor reports drift (support_drift_detected == 1). Check support_drift_share and the latest Evidently report (trainer /drift/report). Alertmanager forwards this alert to the trainer, which starts a retraining run."
+
+      - alert: RetrainFailed
+        expr: increase(support_retrain_runs_total{outcome="failed"}[15m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A retraining run failed"
+          description: "Check the trainer logs and GET /status on the trainer. The champion is unchanged."

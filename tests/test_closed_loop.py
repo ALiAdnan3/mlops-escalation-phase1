@@ -1,0 +1,99 @@
+"""Closed-loop pieces: promotion policy, drift detection, drift simulation, batch validation."""
+import random
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from src import promote
+from src.drift import COLUMNS, compute_drift
+from src.labels import add_labels, load_label_config
+from src.retrain import validate_batch
+from src.simulate import shift_query, shifted_split
+
+CHAMP = {"test": {"f1": 0.98, "pr_auc": 0.99, "intent_hit_at_1": 0.90}, "shifted": {"f1": 0.72}}
+
+
+def test_first_version_is_always_promoted():
+    assert promote.decide(CHAMP, None, 0.005)[0]
+
+
+def test_better_on_shift_and_not_worse_on_test_is_promoted():
+    chal = {"test": {"f1": 0.978, "pr_auc": 0.99, "intent_hit_at_1": 0.90}, "shifted": {"f1": 0.90}}
+    ok, reasons = promote.decide(chal, CHAMP, 0.005)
+    assert ok and any("shifted" in r for r in reasons)
+
+
+def test_regression_on_clean_test_is_rejected_even_if_shift_improves():
+    chal = {"test": {"f1": 0.95, "pr_auc": 0.99, "intent_hit_at_1": 0.90}, "shifted": {"f1": 0.95}}
+    assert not promote.decide(chal, CHAMP, 0.005)[0]
+
+
+def test_no_gain_on_shift_is_rejected():
+    chal = {"test": dict(CHAMP["test"]), "shifted": {"f1": 0.72}}
+    assert not promote.decide(chal, CHAMP, 0.005)[0]
+
+
+def test_metric_tags_round_trip():
+    tags = promote.metrics_to_tags(CHAMP)
+    back = promote.tags_to_metrics({**tags, "promotion": "promoted", "git_sha": "abc"})
+    assert back["test"]["intent_hit_at_1"] == pytest.approx(0.90) and back["shifted"]["f1"] == pytest.approx(0.72)
+
+
+def test_shift_is_deterministic_and_changes_text():
+    a = shift_query("I want to cancel my order please", random.Random(1))
+    assert a == shift_query("I want to cancel my order please", random.Random(1))
+    assert a != "I want to cancel my order please" and "{{" not in shift_query("order {{Order Number}}", random.Random(2))
+
+
+def test_shifted_split_keeps_labels():
+    df = pd.DataFrame({"query": ["please help me", "talk to a human"], "intent": ["a", "b"], "label_escalate": [0, 1]})
+    out = shifted_split(df, "test")
+    assert out["label_escalate"].tolist() == [0, 1] and out["intent"].tolist() == ["a", "b"]
+
+
+@pytest.fixture
+def labels_and_intents():
+    cfg = load_label_config("configs/labels.yaml")
+    intents = set(yaml.safe_load(open("configs/schema.yaml", encoding="utf-8"))["intents"])
+    return cfg, intents
+
+
+def good_batch(cfg):
+    df = pd.DataFrame({"query": ["hey wanna cancel ordr", "i ned a human asap"],
+                       "intent": ["cancel_order", "contact_human_agent"]})
+    return add_labels(df, cfg)
+
+
+def test_valid_batch_passes(labels_and_intents):
+    cfg, intents = labels_and_intents
+    validate_batch(good_batch(cfg), cfg, intents)
+
+
+@pytest.mark.parametrize("corrupt, message", [
+    (lambda b: b.assign(intent=["cancel_order", "made_up_intent"]), "unknown intents"),
+    (lambda b: b.assign(label_escalate=[1, 1]), "disagree"),
+    (lambda b: b.assign(query=["", "x"]), "empty"),
+    (lambda b: b.drop(columns="label_rule"), "missing columns"),
+])
+def test_bad_batch_is_refused(labels_and_intents, corrupt, message):
+    cfg, intents = labels_and_intents
+    with pytest.raises(ValueError, match=message):
+        validate_batch(corrupt(good_batch(cfg)), cfg, intents)
+
+
+def frame(rng, n, shift=0.0):
+    return pd.DataFrame({c: rng.normal(shift, 1, n) for c in COLUMNS})
+
+
+def test_no_drift_on_same_distribution():
+    rng = np.random.default_rng(0)
+    assert not compute_drift(frame(rng, 2000), frame(rng, 200), drift_share=0.5)["detected"]
+
+
+def test_drift_detected_on_shifted_distribution(tmp_path):
+    rng = np.random.default_rng(0)
+    result = compute_drift(frame(rng, 2000), frame(rng, 200, shift=1.5), 0.5, html_path=tmp_path / "r.html")
+    assert result["detected"] and result["drift_share"] == 1.0 and (tmp_path / "r.html").exists()
+    assert set(result["columns"]) == set(COLUMNS)

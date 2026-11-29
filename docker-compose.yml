@@ -1,5 +1,7 @@
-# Local deployment: API + observability stack. Optional local LLM via `--profile llm`.
-# Start with `make up` (no LLM) or `make up-llm`. See deploy/compose/README.md.
+# Full system: API + UI, MLflow registry, trainer (drift monitor + retraining), observability stack.
+# Optional local LLM via `--profile llm`. Start with `make up` (no LLM) or `make up-llm`.
+# Closed loop: drift job -> Pushgateway -> Prometheus DriftDetected -> Alertmanager -> trainer /alerts
+#              -> retrain -> challenger vs champion -> alias move -> API hot-swaps the model.
 
 x-logging: &default-logging
   driver: json-file
@@ -14,9 +16,13 @@ services:
       target: serve
     image: escalation-api:dev
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     environment:
-      MODEL_DIR: /app/models/champion
+      MODEL_DIR: /app/models/champion            # fallback if the registry is unreachable
+      MODEL_URI: models:/escalation-model@champion
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      RELOAD_INTERVAL_S: ${RELOAD_INTERVAL_S:-30}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me-admin}
       LLM_ENABLED: ${LLM_ENABLED:-false}
       LLM_BASE_URL: http://ollama:11434/v1
       LLM_MODEL: ${LLM_MODEL:-llama3.2:3b}
@@ -37,6 +43,69 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---- model registry + closed loop ----
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.22.1
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts --serve-artifacts
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # One-shot: registers the baked-in champion as v1 when the registry is empty (no-op afterwards).
+  bootstrap:
+    build:
+      context: .
+      target: trainer
+    image: escalation-trainer:dev
+    command: ["python", "-m", "src.bootstrap"]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    restart: "no"
+    logging: *default-logging
+
+  trainer:
+    image: escalation-trainer:dev
+    ports:
+      - "127.0.0.1:8100:8100"                    # status / manual retrain / rollback, local only
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      PREDICTION_LOG_PATH: /app/logs/predictions.jsonl
+      PUSHGATEWAY_URL: pushgateway:9091
+      API_URL: http://api:8000
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me-admin}
+      DRIFT_INTERVAL_S: ${DRIFT_INTERVAL_S:-60}
+      DRIFT_WINDOW: ${DRIFT_WINDOW:-200}
+      RETRAIN_COOLDOWN_S: ${RETRAIN_COOLDOWN_S:-900}
+    volumes:
+      - api-logs:/app/logs:ro                    # reads the API's prediction log
+      - ./data/new_batches:/app/data/new_batches # labelled batches dropped here feed retraining
+      - trainer-cache:/app/.cache
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+      pushgateway:
+        condition: service_started
     restart: unless-stopped
     logging: *default-logging
 
@@ -162,6 +231,8 @@ services:
 
 volumes:
   api-logs:
+  mlflow-data:
+  trainer-cache:
   ollama-models:
   prometheus-data:
   alertmanager-data:
