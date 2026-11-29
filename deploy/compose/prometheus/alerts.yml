@@ -1,0 +1,84 @@
+groups:
+  - name: api
+    rules:
+      - alert: ApiHigh5xxRatio
+        expr: |
+          sum(rate(http_requests_total{status="5xx", handler!="/metrics"}[5m]))
+            / sum(rate(http_requests_total{handler!="/metrics"}[5m]))
+          > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API 5xx ratio above 5%"
+          description: "{{ $value | humanizePercentage }} of requests failed with 5xx over the last 5m."
+
+      - alert: EscalationEndpointSlow
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{handler="/v1/escalation"}[5m]))
+          ) > 0.3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "/v1/escalation p95 latency above 300 ms"
+          description: "p95 is {{ $value | humanizeDuration }} (SLO is 0.3s)."
+
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scrape target {{ $labels.job }} is down"
+          description: "{{ $labels.instance }} (job {{ $labels.job }}) has failed scrapes for 2 minutes."
+
+  - name: model
+    rules:
+      # Band is 0.15 to 0.40 (offline rate ~0.26). The `and` clause requires at least
+      # 50 decisions in the hour, so a quiet system doesn't alert on noise or 0/0.
+      - alert: EscalationRateOutOfBand
+        expr: |
+          (
+            sum(increase(support_escalation_decisions_total{decision="escalate"}[1h]))
+              / sum(increase(support_escalation_decisions_total[1h]))
+            < 0.15
+            or
+            sum(increase(support_escalation_decisions_total{decision="escalate"}[1h]))
+              / sum(increase(support_escalation_decisions_total[1h]))
+            > 0.40
+          )
+          and on()
+          sum(increase(support_escalation_decisions_total[1h])) >= 50
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Escalation rate outside 0.15-0.40"
+          description: "1h escalation rate is {{ $value | humanizePercentage }} (offline baseline 26%)."
+
+      # extractive answers are also the normal path when LLM_ENABLED=false, so only
+      # evaluate when the LLM is actually being called.
+      - alert: LlmFallbackRateHigh
+        expr: |
+          sum(rate(support_answers_total{source="extractive"}[10m]))
+            / sum(rate(support_answers_total{source=~"llm|extractive"}[10m]))
+          > 0.2
+          and on()
+          sum(rate(support_llm_requests_total[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 20% of answers fell back to extractive"
+          description: "Fallback rate is {{ $value | humanizePercentage }}. Check Ollama and support_llm_requests_total outcomes."
+
+      - alert: DriftDetected
+        expr: support_drift_detected == 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Data drift flagged by drift_monitor"
+          description: "drift_monitor reports drift (support_drift_detected == 1). Check support_drift_share and the latest Evidently report."

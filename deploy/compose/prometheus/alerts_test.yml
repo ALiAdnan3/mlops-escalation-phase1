@@ -1,0 +1,101 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 10% of traffic is 5xx -> fires once the 5m `for` has elapsed.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{handler="/v1/chat", method="POST", status="2xx"}'
+        values: "0+90x15"
+      - series: 'http_requests_total{handler="/v1/chat", method="POST", status="5xx"}'
+        values: "0+10x15"
+      # scrape traffic must be ignored
+      - series: 'http_requests_total{handler="/metrics", method="GET", status="2xx"}'
+        values: "0+1000x15"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ApiHigh5xxRatio
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ApiHigh5xxRatio
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "API 5xx ratio above 5%"
+              description: "10% of requests failed with 5xx over the last 5m."
+
+  # Healthy: 1% 5xx must not fire.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{handler="/v1/chat", method="POST", status="2xx"}'
+        values: "0+99x15"
+      - series: 'http_requests_total{handler="/v1/chat", method="POST", status="5xx"}'
+        values: "0+1x15"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ApiHigh5xxRatio
+        exp_alerts: []
+
+  # Escalation rate 60% (60 escalate + 40 answer per minute) -> out of band.
+  - interval: 1m
+    input_series:
+      - series: 'support_escalation_decisions_total{decision="escalate"}'
+        values: "0+60x180"
+      - series: 'support_escalation_decisions_total{decision="answer"}'
+        values: "0+40x180"
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: EscalationRateOutOfBand
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Escalation rate outside 0.15-0.40"
+              description: "1h escalation rate is 60% (offline baseline 26%)."
+
+  # 26% is in band: stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'support_escalation_decisions_total{decision="escalate"}'
+        values: "0+26x180"
+      - series: 'support_escalation_decisions_total{decision="answer"}'
+        values: "0+74x180"
+    alert_rule_test:
+      - eval_time: 150m
+        alertname: EscalationRateOutOfBand
+        exp_alerts: []
+
+  # Out-of-band ratio but only a trickle of traffic (under 50 decisions/h): guarded.
+  - interval: 1m
+    input_series:
+      - series: 'support_escalation_decisions_total{decision="escalate"}'
+        values: "0+0.5x180"
+      - series: 'support_escalation_decisions_total{decision="answer"}'
+        values: "0+0.1x180"
+    alert_rule_test:
+      - eval_time: 150m
+        alertname: EscalationRateOutOfBand
+        exp_alerts: []
+
+  # Target goes down at minute 5; fires after 2m of up==0.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="api", instance="api:8000"}'
+        values: "1 1 1 1 1 0 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: TargetDown
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: api
+              instance: "api:8000"
+            exp_annotations:
+              summary: "Scrape target api is down"
+              description: "api:8000 (job api) has failed scrapes for 2 minutes."
