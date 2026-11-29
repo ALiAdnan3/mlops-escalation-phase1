@@ -51,6 +51,20 @@ kind/k3d, helm, kubectl (minikube bundles one), Ollama (will run as a container)
 4. **While on `rough-dev`, MLflow runs go to a local `sqlite:///mlflow.db`, not the team DagsHub**, so
    experiments don't clutter the shared tracking server. Switching is one env var once the work is merged.
 
+### Final-submission brief (TA, received 2026-11-30): this drives the priorities
+
+| Requirement | How we meet it |
+| --- | --- |
+| Containerized inference service on a cloud, connected to a UI; live inputs; explanations | FastAPI serves the API **and** a lightweight HTML/JS UI (one container, one URL). Explanations: escalation probability vs threshold, **word-level occlusion saliency** (drop each word, measure the probability change), top-k retrieved KB answers with similarity, and the retrieval-feature values the classifier saw |
+| Eval-gated CI/CD on every PR: unit tests, data validation, model evaluation gate that blocks deployment if worse than the production benchmark on a fixed test set | `ci.yml` runs pytest, the `validate` stage (Pandera), and `evaluate`, which **fails** if the candidate is worse than `reports/registered_metrics.json` (the champion's benchmark, committed) on `test.parquet` (same data hash) or doesn't beat the baseline. The deploy workflow only runs after CI passes on main |
+| Live observability: latency, errors, input/prediction drift | Prometheus + Grafana (RED metrics), Evidently drift job over the prediction log -> Pushgateway -> `DriftDetected` alert |
+| Closed-loop retraining and rollback | Drift simulator feeds a shifted batch -> alert -> Alertmanager webhook -> `trainer` service retrains with the new labelled batch -> registers a **challenger** -> promotion policy compares it with the **champion** (fixed test set + new batch) -> promote (move the `champion` alias, keep `previous`) or reject; one-command rollback moves the alias back. The API reloads the model by alias without a restart |
+| Live URL + 5-min demo video | Whole compose stack on one cloud VM (plan in section 3.4, D30); demo script in `docs/demo.md` |
+
+**Re-prioritisation:** the LangGraph agent and tool-calling (D17, D18) move to *optional/after submission*.
+LLM answer generation stays as a small flag-gated feature with the extractive fallback (D15, D16), since
+the brief mentions "prompt versions".
+
 ---
 
 ## 2. Target architecture
