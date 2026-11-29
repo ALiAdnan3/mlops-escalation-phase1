@@ -63,6 +63,7 @@ stages:
       - src/baseline.py
       - src/metrics.py
       - src/split.py
+      - src/tracking.py
       - data/processed/train.parquet
       - data/processed/val.parquet
       - data/processed/test.parquet

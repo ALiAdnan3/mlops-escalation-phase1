@@ -10,17 +10,12 @@ Escalation: escalate if the normalised query matches `keyword_regex` (explicit h
             scored once with that tau.
 Outputs   : reports/baseline_metrics.json (DVC metrics) and an MLflow run `baseline-bm25`.
 
-MLflow target: DagsHub when credentials are available (MLFLOW_TRACKING_USERNAME/PASSWORD, or
-DAGSHUB_USERNAME + DAGSHUB_TOKEN in the environment or .env); otherwise a local sqlite:///mlflow.db
-so a grader without an account can still run `dvc repro`. Team runs must go to DagsHub.
+MLflow target: see src/tracking.py (DagsHub with credentials, otherwise local sqlite:///mlflow.db).
 """
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -31,6 +26,7 @@ from rank_bm25 import BM25Okapi
 
 from src.metrics import escalation_metrics, first_hit_ranks, recall_by_rule, retrieval_metrics
 from src.split import normalise
+from src.tracking import data_version, flatten, git_sha, setup_mlflow
 
 SPLITS_SCORED = ("val", "test")
 
@@ -85,66 +81,10 @@ def evaluate(df: pd.DataFrame, out: dict, tau: float) -> dict[str, float]:
             **recall_by_rule(df["label_rule"], pred)}
 
 
-# ------------------------------------------------------------------ provenance + MLflow
-def file_md5(path: Path) -> str:
-    return hashlib.md5(path.read_bytes()).hexdigest()
-
-
-def data_version(paths: list[Path]) -> str:
-    """Hash of the processed files' md5s (the same md5s dvc.lock records)."""
-    joined = "".join(f"{p.name}:{file_md5(p)};" for p in sorted(paths))
-    return hashlib.md5(joined.encode()).hexdigest()[:12]
-
-
-def git_sha() -> str:
-    try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
-    except Exception:
-        return "unknown"
-
-
-def load_dotenv(path: str = ".env") -> None:
-    """Minimal .env reader (KEY=VALUE lines); never overrides variables already set."""
-    p = Path(path)
-    if not p.exists():
-        return
-    for line in p.read_text(encoding="utf-8").splitlines():
-        if "=" in line and not line.lstrip().startswith("#"):
-            k, v = line.split("=", 1)
-            if k.strip() and v.strip():
-                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-
-def resolve_tracking_uri(dagshub_uri: str) -> str:
-    load_dotenv()
-    if os.environ.get("MLFLOW_TRACKING_URI"):
-        return os.environ["MLFLOW_TRACKING_URI"]
-    user = os.environ.get("MLFLOW_TRACKING_USERNAME") or os.environ.get("DAGSHUB_USERNAME")
-    token = os.environ.get("MLFLOW_TRACKING_PASSWORD") or os.environ.get("DAGSHUB_TOKEN")
-    if user and token:
-        os.environ["MLFLOW_TRACKING_USERNAME"], os.environ["MLFLOW_TRACKING_PASSWORD"] = user, token
-        return dagshub_uri
-    print("baseline: no DagsHub credentials found -> logging to local sqlite:///mlflow.db "
-          "(fine for graders; team runs must go to DagsHub)", file=sys.stderr)
-    return "sqlite:///mlflow.db"
-
-
-def flatten(d: dict, prefix: str = "") -> dict[str, str]:
-    out = {}
-    for k, v in d.items():
-        key = f"{prefix}{k}"
-        if isinstance(v, dict):
-            out.update(flatten(v, key + "."))
-        else:
-            out[key] = str(v)[:500]
-    return out
-
-
+# ------------------------------------------------------------------ MLflow
 def log_to_mlflow(params: dict, cfg: dict, metrics: dict, tau: float, dv: str, metrics_path: Path) -> str:
     import mlflow
-    uri = resolve_tracking_uri(cfg["tracking_uri"])
-    mlflow.set_tracking_uri(uri)
-    mlflow.set_experiment(cfg["mlflow_experiment"])
+    uri = setup_mlflow(cfg["tracking_uri"], cfg["mlflow_experiment"])
     with mlflow.start_run(run_name=cfg["run_name"]) as run:
         mlflow.log_params(flatten(params))
         mlflow.log_params({"tau": tau, "data_version": dv})
