@@ -12,7 +12,6 @@ Each test is one claim a grader can check:
 """
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import pytest
 import yaml

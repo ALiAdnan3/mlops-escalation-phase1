@@ -102,6 +102,23 @@ deploy/k8s/          **kustomize base + minikube overlay**
 Dockerfile  docker-compose.yml  Makefile  pyproject.toml (tool config only)
 ```
 
+### Interface contract (frozen for parallel work; change only here)
+
+| Item | Value |
+| --- | --- |
+| App | `src.service.main:app`, port **8000** |
+| Endpoints | `POST /v1/escalation` `{"query": str}` -> `{escalate, probability, threshold, top_matches:[{kb_id,intent,score,text}], model_version}`; `POST /v1/chat` `{"query": str, "session_id"?: str}` -> `{answer, escalated, source: "llm"\|"extractive"\|"handoff", ticket_id?, tool_calls:[...], model_version, request_id}`; `GET /healthz` (process up), `GET /readyz` (model loaded), `GET /metrics` |
+| Dockerfile | one root `Dockerfile`, two targets: `reproduce` (runs `make reproduce`) and `serve` (uvicorn, non-root uid 10001, `HEALTHCHECK` on `/healthz`) |
+| Image | local `escalation-api:dev`; release `ghcr.io/<owner>/mlops-escalation-phase1:<tag>` |
+| Model in image | `/app/models/champion` (env `MODEL_DIR`) |
+| Env vars | `MODEL_DIR`, `LLM_ENABLED` (bool), `LLM_BASE_URL` (default `http://ollama:11434/v1` in compose), `LLM_MODEL` (default `llama3.2:3b`), `LLM_API_KEY`, `LLM_TIMEOUT_S` (20), `LOG_LEVEL`, `LOG_RAW_QUERIES` (false), `PREDICTION_LOG_PATH` (`/app/logs/predictions.jsonl`), `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` |
+| Metrics (instrumentator) | `http_requests_total{handler,method,status}` (status grouped `2xx`...), `http_request_duration_seconds{handler,method}` histogram |
+| Metrics (custom) | `support_escalation_decisions_total{decision="escalate"\|"answer"}`; `support_escalation_probability` histogram (buckets 0.1..1.0); `support_retrieval_top1_score` histogram (cosine, buckets 0.05..1.0); `support_answers_total{source="llm"\|"extractive"\|"handoff"}`; `support_llm_requests_total{outcome="ok"\|"timeout"\|"error"}`; `support_llm_latency_seconds` histogram; `support_tool_calls_total{tool,outcome}`; `support_model_info{model_version,data_version,git_sha}` = 1 |
+| Drift metrics (Pushgateway, job `drift_monitor`) | `support_drift_share`, `support_drift_detected` (0/1), `support_drift_last_run_timestamp_seconds` |
+| Logs | JSON lines on stdout: `ts, level, logger, msg, request_id, route, status, latency_ms, decision, model_version` |
+| Compose ports | api 8000, prometheus 9090, alertmanager 9093, pushgateway 9091, grafana 3000, loki 3100, alloy 12345, ollama 11434 (profile `llm`) |
+| Escalation-rate alert band | 0.15 to 0.40 (offline rate is 0.26) |
+
 ---
 
 ## 3. Decisions
@@ -145,7 +162,7 @@ Format: decision, alternatives considered, why. "Frozen" means it came from the 
 | D21 | **HTTP metrics: `prometheus-fastapi-instrumentator`** + a few custom `prometheus_client` metrics | OpenTelemetry SDK + collector | Gives RED metrics (rate, errors, duration) in a few lines and Prometheus scrapes them directly. OTel adds a collector we don't need yet; we can switch when distributed tracing is needed. |
 | D22 | **Logs: JSON to stdout -> Grafana Alloy -> Loki** | Promtail, ELK | **Promtail reached end of life on 2026-03-02; Alloy replaces it.** Loki is cheaper to run than Elasticsearch and lives in the same Grafana. |
 | D23 | **Alerts: Prometheus rules -> Alertmanager** | Grafana-managed alerts | Rules are versioned YAML in git, so they can be tested. |
-| D24 | **Drift: Evidently (0.7.x), batch job** over the prediction log vs the train reference | NannyML, whylogs | Evidently is open source and supports text drift. A batch job keeps the API fast. The job publishes a few numbers to Prometheus and an HTML report. |
+| D24 | **Drift: Evidently (0.7.x), batch job** over the prediction log vs the train reference | NannyML, whylogs | Evidently is open source and supports text drift. A batch job keeps the API fast. The job pushes a few numbers to a **Prometheus Pushgateway** (Prometheus's recommended route for batch jobs) and writes an HTML report. |
 | D25 | **Privacy:** the prediction log stores a hash of the query plus derived features (length, scores, decision), not raw text, by default | log raw text | Support queries contain PII. Raw logging can be turned on per environment for debugging. |
 
 ### 3.4 Delivery

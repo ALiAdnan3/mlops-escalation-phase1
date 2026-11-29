@@ -1,0 +1,19 @@
+# Tool configuration only. Dependencies live in requirements*.txt / requirements.lock (pinned for DVC
+# reproducibility); this project is not packaged.
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".venv", "mlruns", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Pre-existing A/B code: unused loop variables in groupby loops. Left alone because editing src/kb.py
+# would invalidate the build_kb stage hash for a cosmetic change.
+"src/kb.py" = ["B007"]
+"tests/test_split.py" = ["B007"]
+"tests/*" = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src"]

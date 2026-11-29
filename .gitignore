@@ -27,3 +27,7 @@ hf_cache/
 Thumbs.db
 .vscode/
 .idea/
+
+# Embedding cache, service logs
+.cache/
+logs/
