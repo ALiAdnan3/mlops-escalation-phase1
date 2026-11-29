@@ -1,0 +1,26 @@
+# Build context: code, configs, reports, and the two DVC outputs the images bake in
+# (data/processed for the trainer, models/champion for serve/trainer).
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.cache
+mlruns
+mlartifacts
+mlflow.db
+.env
+.dvc/cache
+.dvc/tmp
+.dvc/config.local
+data/raw
+data/interim
+data/new_batches
+models/challenger
+models/retrain
+logs
+docs
+deploy
+.github
+*.md
+!reports/*.md

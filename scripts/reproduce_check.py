@@ -4,7 +4,8 @@ Compares the freshly produced metrics with the versions committed in git (defaul
 absolute tolerance of 1e-3 (CPU float differences across machines are why it isn't exact equality):
   reports/candidate_metrics.json  val + test   vs  committed reports/registered_metrics.json
   reports/baseline_metrics.json   val + test   vs  committed reports/baseline_metrics.json
-Exit code 1 on any mismatch. Usage: python scripts/reproduce_check.py [--rev HEAD] [--tol 1e-3]
+Exit code 1 on any mismatch. Usage: python scripts/reproduce_check.py [--rev HEAD | --ref-dir DIR] [--tol 1e-3]
+--ref-dir reads the reference files from a directory instead of git (the reproduce Docker image has no .git).
 """
 from __future__ import annotations
 
@@ -18,7 +19,10 @@ PAIRS = [("reports/candidate_metrics.json", "reports/registered_metrics.json"),
          ("reports/baseline_metrics.json", "reports/baseline_metrics.json")]
 
 
-def committed(path: str, rev: str) -> dict | None:
+def committed(path: str, rev: str, ref_dir: str | None = None) -> dict | None:
+    if ref_dir:
+        p = Path(ref_dir) / Path(path).name
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
     try:
         out = subprocess.run(["git", "show", f"{rev}:{path}"], capture_output=True, text=True, check=True).stdout
     except subprocess.CalledProcessError:
@@ -39,11 +43,12 @@ def compare(fresh: dict, ref: dict, tol: float) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rev", default="HEAD")
+    ap.add_argument("--ref-dir", default=None)
     ap.add_argument("--tol", type=float, default=1e-3)
     args = ap.parse_args()
     failed = False
     for fresh_path, ref_path in PAIRS:
-        ref = committed(ref_path, args.rev)
+        ref = committed(ref_path, args.rev, args.ref_dir)
         if ref is None:
             print(f"skip  {ref_path}: not committed at {args.rev} yet")
             continue
