@@ -1,0 +1,295 @@
+# Architecture and Decisions
+
+Living document for the `rough-dev` branch. It records what exists, what we are building, every tool
+choice and why, and progress per module. Update it at the end of every Plan -> Code -> Review loop.
+
+- **Branch:** `rough-dev` (local only, never pushed)
+- **Started:** 2026-11-30
+- **Status:** plan awaiting review. No application code yet.
+
+---
+
+## 1. Where the project stands
+
+### Goal
+
+An autonomous customer-support system: RAG answers from a knowledge base, tool calls (order/refund
+lookups), and a trained model that decides when to hand the customer to a human. Final stack from the
+proposal: Llama/Mistral via Ollama, Docker, CI/CD, Prometheus/Grafana.
+
+**Phase 1** (current course deliverable, from the work-division doc) must prove the ML core is versioned,
+leak-free and reproducible: DVC data + validation, leak-free splits + baseline, MLflow tracking + registry,
+one-command reproduction.
+
+### What is already built and verified (2026-11-30)
+
+| Stage / item | Owner | State |
+| --- | --- | --- |
+| `ingest` (HF, pinned revision) | A | done |
+| `validate` (Pandera gate, `reports/validation.json`) | A | done |
+| `split` (group-aware 70/15/15, threshold 0.85) | B | done |
+| `build_kb` (train only, no R3, 50/intent, 1,200 entries) | B | done |
+| `baseline` (BM25 + tau + keywords, MLflow `baseline-bm25`) | B | done. Test F1 0.463, hit@1 0.723 |
+| DVC remote (DagsHub S3), `dvc.lock` | A | done |
+| Tests | A, B | **40 passed** on this machine |
+| `dvc status` | | **up to date** |
+| `features`, `train`, `evaluate`, `register` | C | **not started** (placeholders in `dvc.yaml`) |
+| `Dockerfile`, `Makefile`, `make reproduce` | C | **not started** |
+| Serving, agent, observability, CI/CD, deployment | final project | **not started** |
+
+Local tooling: Python 3.11.15 (uv venv), Docker 29.7, minikube 1.39, gh, uv. **Missing:** make,
+kind/k3d, helm, kubectl (minikube bundles one), Ollama (will run as a container).
+
+### Assumptions (no brief exists for the later phases)
+
+1. Phase 1 scope = the work-division doc (sections 2, 6, 8). Everything after is "final project" scope
+   taken from the proposal summary in that doc.
+2. Frozen Day-1 decisions stay frozen: dataset, labels, seed 42, Python 3.11, tool list, stage order,
+   data contracts, MLflow names.
+3. No API keys are assumed (LangSmith, DagsHub write, cloud). Each integration has an env-var switch and a
+   working local fallback.
+4. **While on `rough-dev`, MLflow runs go to a local `sqlite:///mlflow.db`, not the team DagsHub**, so
+   experiments don't clutter the shared tracking server. Switching is one env var once the work is merged.
+
+---
+
+## 2. Target architecture
+
+```mermaid
+flowchart LR
+  subgraph P1["Phase 1: offline ML pipeline (DVC)"]
+    HF[(Hugging Face<br/>Bitext @pinned rev)] --> ING[ingest] --> VAL[validate<br/>Pandera] --> SPL[split<br/>group-aware]
+    SPL --> KB[build_kb] --> BASE[baseline<br/>BM25]
+    SPL --> TR[train<br/>features + sweep]
+    KB --> TR --> EV[evaluate<br/>test once + gate] --> REG[register<br/>escalation-model@champion]
+  end
+
+  REG -->|model artifact| API
+
+  subgraph P2["Final project: online system"]
+    U((customer)) --> API[FastAPI service]
+    API --> GATE{escalation model}
+    GATE -->|escalate| HAND[handoff: create ticket]
+    GATE -->|bot answers| AG[agent: retrieve + LLM + tools]
+    AG --> OLL[Ollama<br/>Llama/Mistral]
+    AG --> TOOLS[tools: order/refund lookup]
+    AG -.no LLM.-> EXT[extractive fallback:<br/>top KB answer]
+  end
+
+  subgraph OBS["Observability"]
+    API -->|/metrics| PROM[Prometheus] --> GRAF[Grafana]
+    PROM --> AM[Alertmanager]
+    API -->|JSON logs| ALLOY[Grafana Alloy] --> LOKI[Loki] --> GRAF
+    AG -.traces.-> LS[LangSmith<br/>optional]
+    API -->|prediction log| DRIFT[Evidently drift job]
+  end
+```
+
+Key idea: **the escalation decision is a deterministic, versioned ML model, not the LLM.** The LLM only
+writes answers for queries the model has cleared. That keeps the risky decision reproducible and
+measurable, which matches the Phase 1 note that LLM self-confidence is out of scope.
+
+### Repo layout (additions in bold)
+
+```
+src/                 pipeline stages (existing) + tracking.py, features.py, train.py, evaluate.py, register.py
+src/service/         **FastAPI app: main.py, schemas.py, settings.py, agent.py, tools.py, telemetry.py**
+scripts/             **reproduce_check.py, export_runs.py, promote.py**
+models/              **champion artifact (DVC output, git-ignored)**
+deploy/compose/      **prometheus/, grafana/, loki/, alloy/, alertmanager/ configs**
+deploy/k8s/          **kustomize base + minikube overlay**
+.github/workflows/   **ci.yml, release.yml**
+Dockerfile  docker-compose.yml  Makefile  pyproject.toml (tool config only)
+```
+
+---
+
+## 3. Decisions
+
+Format: decision, alternatives considered, why. "Frozen" means it came from the team's Day-1 decisions.
+
+### 3.1 ML pipeline (Phase 1)
+
+| # | Decision | Alternatives | Why |
+| --- | --- | --- | --- |
+| D1 | **Keep DVC + DagsHub remote** (frozen) | lakeFS, plain S3 | Already working and pushed; graders rebuild from HF without auth. |
+| D2 | **Embeddings: sentence-transformers** (frozen), sweep `all-MiniLM-L6-v2` vs `BAAI/bge-small-en-v1.5`, **both pinned to an HF commit SHA** | fastembed (ONNX, no torch), OpenAI embeddings | Frozen tool list. Published MTEB retrieval scores put bge-small ~10 points above MiniLM at a modest speed cost, so it's worth sweeping both. Both are 384-dim and run on CPU. |
+| D3 | **Retrieval: exact cosine top-k in numpy** | FAISS, Qdrant, Chroma, pgvector | The KB has 1,200 entries: brute force takes under a millisecond. A vector DB only pays off once the KB reaches ~100k entries; that change is noted for later. |
+| D4 | **Features** (as in the brief): top-1 score, top-1 minus top-2, mean top-k, top-k intent agreement, query length, query embedding | TF-IDF query features | The brief's design note says R1/R2 queries retrieve good answers, so retrieval scores alone can't catch them; the query embedding carries the intent signal. |
+| D5 | **Classifiers: LogisticRegression + HistGradientBoosting** (scikit-learn), small grid | XGBoost, LightGBM | Both are in the frozen stack, so no new dependency. HGB is sklearn's LightGBM-style model and handles mixed features. |
+| D6 | **Selection on val F1, threshold tuned on val, test scored once** (frozen) | cost-weighted F-beta | Same rule as the baseline, so the comparison is fair. A recall-weighted threshold is a later-phase product decision. |
+| D7 | **Embedding cache on disk** (`.cache/embeddings/<model>@<rev>/<data_hash>.npy`, git-ignored) | a separate DVC `features` stage | Keeps the frozen stage list. Sweeping two models would otherwise re-embed 27k queries on every run. |
+| D8 | **Evaluate gate**: the stage fails if the champion doesn't beat the baseline's test F1 and match its intent_hit@1 | report only | A failed gate stops `dvc repro` before `register`, so a worse model can't be registered. |
+| D9 | **Registry: MLflow `escalation-model`, alias `champion`** (frozen), pyfunc with signature + input example | stages (Staging/Production) | MLflow deprecated stages in 2.9 in favour of aliases. DagsHub alias support isn't documented, so `register.py` checks it and falls back to a version tag. |
+| D10 | **Stay on MLflow 2.22.x** | MLflow 3.x | DagsHub now supports 3.x, but upgrading changes B's pinned stack for no Phase 1 gain. Revisit for GenAI tracing in the final project. |
+| D11 | **Local fallback store stays `sqlite:///mlflow.db`** (the doc said `file:./mlruns`) | file store | B already ships sqlite. It supports the registry and aliases, while the file store is being phased out in MLflow 3. Diverges from the doc; flagged in section 5. |
+| D12 | **One command: `make reproduce`**, plus `python scripts/reproduce_check.py` (tolerance 1e-3) | tox, nox, Taskfile | Makefile is in the frozen layout. The Python script means Windows users without `make` can still run the check. |
+
+### 3.2 Serving, agent, LLM (final project)
+
+| # | Decision | Alternatives | Why |
+| --- | --- | --- | --- |
+| D13 | **FastAPI + Uvicorn**, Pydantic v2 schemas, `pydantic-settings` for config | BentoML, Flask, MLflow `models serve` | Industry default for Python ML APIs. Typed request/response, OpenAPI docs for free. MLflow serve can't host the agent logic. |
+| D14 | **Model is baked into the image** from `models/champion/` (pulled by DVC in CI) and records its registry version | load `models:/escalation-model@champion` at startup | Containers start offline and reproducibly. Rollback = deploy the previous image tag. Registry loading stays available via `MODEL_URI`. |
+| D15 | **LLM: Ollama, OpenAI-compatible API, default `llama3.2:3b`** (configurable, e.g. `mistral`) | Groq/OpenAI APIs, vLLM | Proposal says Llama/Mistral via Ollama. Free, local, no key. A 3B model is realistic on CPU. Any OpenAI-compatible provider can be swapped in through `LLM_BASE_URL`. |
+| D16 | **Graceful degradation:** if the LLM is unreachable or slow (timeout), return the top KB answer verbatim and count it in a metric | fail the request | The system has to keep working in CI, on a laptop without Ollama, and during an LLM outage. |
+| D17 | **Agent: LangGraph**, with three nodes: escalation gate (ML model), retrieve-and-answer (LLM + tools), handoff | hand-written loop, CrewAI, AutoGen | Proposal says multi-agent with tool-calling. LangGraph (MIT) is the common choice for this, gives an explicit inspectable graph, and LangSmith traces it with no extra code. The gate stays a plain function, not an LLM call. |
+| D18 | **Tools are mock backends over a seeded SQLite DB** (`get_order_status`, `get_refund_status`, `create_ticket`) | real e-commerce API | There's no real backend. Tools sit behind an interface so a real API can replace them later. |
+| D19 | **LLM tracing: LangSmith, opt-in** via `LANGSMITH_TRACING` / `LANGSMITH_API_KEY`; off and no-op when unset. **Langfuse (MIT, self-hosted) is the fully free alternative** | Arize Phoenix (Elastic License, source-available) | You named LangSmith, and its free tier is enough for a demo. Without a key nothing breaks. Langfuse is the drop-in if the team wants zero SaaS; ClickHouse acquired it in Jan 2026 and committed to keeping it open source. |
+
+### 3.3 Observability
+
+| # | Decision | Alternatives | Why |
+| --- | --- | --- | --- |
+| D20 | **Prometheus + Grafana** (proposal) | Datadog, New Relic | Free, the open-source standard, and named in the proposal. |
+| D21 | **HTTP metrics: `prometheus-fastapi-instrumentator`** + a few custom `prometheus_client` metrics | OpenTelemetry SDK + collector | Gives RED metrics (rate, errors, duration) in a few lines and Prometheus scrapes them directly. OTel adds a collector we don't need yet; we can switch when distributed tracing is needed. |
+| D22 | **Logs: JSON to stdout -> Grafana Alloy -> Loki** | Promtail, ELK | **Promtail reached end of life on 2026-03-02; Alloy replaces it.** Loki is cheaper to run than Elasticsearch and lives in the same Grafana. |
+| D23 | **Alerts: Prometheus rules -> Alertmanager** | Grafana-managed alerts | Rules are versioned YAML in git, so they can be tested. |
+| D24 | **Drift: Evidently (0.7.x), batch job** over the prediction log vs the train reference | NannyML, whylogs | Evidently is open source and supports text drift. A batch job keeps the API fast. The job publishes a few numbers to Prometheus and an HTML report. |
+| D25 | **Privacy:** the prediction log stores a hash of the query plus derived features (length, scores, decision), not raw text, by default | log raw text | Support queries contain PII. Raw logging can be turned on per environment for debugging. |
+
+### 3.4 Delivery
+
+| # | Decision | Alternatives | Why |
+| --- | --- | --- | --- |
+| D26 | **Docker: `python:3.11-slim`, multi-stage, CPU-only torch wheel, non-root, HEALTHCHECK** | full python image, conda | Smaller image and attack surface. CPU torch avoids roughly 2 GB of CUDA libraries. |
+| D27 | **`docker compose` is the main deployment** (api, prometheus, grafana, loki, alloy, alertmanager; `ollama` under a compose profile) | Kubernetes first | One command, runs on a laptop or one VM, and is what we can fully test here. |
+| D28 | **Kubernetes: kustomize manifests** (Deployment, Service, HPA, probes, ConfigMap), tested on **minikube** (installed); monitoring via the `kube-prometheus-stack` Helm chart + ServiceMonitor | kind (best for CI), k3d (fastest) | Minikube is already on this machine. Same manifests run on any cluster. Helm isn't installed, so the chart step stays documented until Helm is installed. |
+| D29 | **CI: GitHub Actions**: ruff lint/format, pytest, `dvc repro` on a PR with `dvc metrics diff` in the job summary, docker build + smoke test, gitleaks. **Release:** on tag, push the image to GHCR (`docker/metadata-action`, GHA layer cache) | Jenkins, GitLab CI, CML | Free for public repos and where the repo lives. GHCR is free for public images. Plain `dvc metrics diff` covers what CML's report adds, without the extra dependency. |
+| D30 | **Free cloud target: documented, not deployed.** Render free tier (sleeps after 15 min, 5 GB bandwidth since Apr 2026); HF Docker Spaces (sources conflict on whether it's still free) | Fly.io (no free tier since Oct 2024) | All workflows stay local (no pushing). Check pricing pages before choosing. |
+| D31 | **Lint/format: ruff**, config in `pyproject.toml`; `pre-commit` runs ruff + basic hygiene hooks | black + flake8 + isort | One fast tool replaces three. `pytest.ini` stays as is. |
+| D32 | **Load test: Locust**, SLO targets: `/v1/escalation` p95 < 300 ms on CPU; `/v1/chat` p95 < 8 s with a CPU LLM | k6, JMeter | Python, so tests share the request schemas. |
+
+---
+
+## 4. Changes to existing work (planned, kept minimal)
+
+| Change | Files | Effect on others |
+| --- | --- | --- |
+| Move MLflow/provenance helpers (`load_dotenv`, `resolve_tracking_uri`, `git_sha`, `data_version`, `flatten`) from `baseline.py` into `src/tracking.py`; the baseline imports them | `src/baseline.py`, new `src/tracking.py` | No behaviour change. The brief planned this ("C will merge logging into a shared helper"). The baseline's dvc hash changes, so it reruns once; metrics must come out identical (checked). |
+| Accept `DAGSHUB_USER_TOKEN` (doc name) as well as `DAGSHUB_TOKEN` (code name) | `src/tracking.py` | Both work. |
+| Fill `train`/`evaluate`/`register` in `dvc.yaml` and `params.yaml` | `dvc.yaml`, `params.yaml` | Uses C's placeholders only. |
+| Add dependencies; split runtime deps into `requirements-serve.txt` for a slim image | `requirements*.txt`, `requirements.lock` | `pip install -r requirements.lock` still installs everything. |
+| README: model, reproduce, serve, deploy sections | `README.md` | Additive. |
+
+Nothing in A's or B's logic (ingest, validate, labels, split, kb, metrics) changes.
+
+---
+
+## 5. Divergences from the work-division doc
+
+| Doc says | We do | Reason |
+| --- | --- | --- |
+| Local fallback `file:./mlruns` | `sqlite:///mlflow.db` | Already shipped by B; registry + aliases; file store being phased out (D11). |
+| `src/evaluate.py` holds metric functions | Metrics stay in B's `src/metrics.py`; `evaluate.py` is the stage | Metrics already exist and both models must use the same code. |
+| `intent_hit@1` | `intent_hit_at_1` | MLflow metric names can't contain `@` (already B's convention). |
+
+---
+
+## 6. Roadmap: modules in build order
+
+Each module runs one loop: **Plan** (update this doc) -> **Code** -> **Review** (tests, ruff, `dvc repro`,
+check against acceptance criteria, update section 9). One local commit per module, no Claude trailer.
+
+### Phase 1 completion (C's tasks C2 to C8)
+
+| # | Module | Acceptance criteria |
+| --- | --- | --- |
+| M0 | Tooling: `pyproject.toml` (ruff), `.pre-commit-config.yaml`, `Makefile`, `.env.example` update, git-ignore `models/` cache + `.cache/` | `ruff check` clean on new code; existing 40 tests still pass |
+| M1 | `src/tracking.py` + baseline refactor | Baseline metrics byte-identical after `dvc repro baseline`; unit tests for `data_version` + tracking-URI resolution |
+| M2 | `src/features.py`: pinned embedding models, cosine top-k, retrieval + query features, disk cache | Unit tests on the 54-row fixture; same shape and values on rerun |
+| M3 | `src/train.py`: grid (2 embedders x LR/HGB x small hyperparams, about 8 to 12 runs), each a run named `train-<model>-<desc>`, champion selected on val F1, saved to `models/champion/` | At least one run beats the baseline's val F1; all runs logged with params, `data_version`, seed, git SHA |
+| M4 | `src/evaluate.py`: test once, comparison table vs `baseline-bm25`, confusion matrix + PR curve PNGs, `reports/registered_metrics.json`, gate (D8) | Gate passes; artifacts logged |
+| M5 | `src/register.py`: pyfunc model with signature + input example, `escalation-model` + alias `champion`, load-and-predict check | `mlflow.pyfunc.load_model("models:/escalation-model@champion")` predicts |
+| M6 | `Dockerfile` (reproduce image), `make reproduce` / `reproduce-check`, `scripts/export_runs.py` (CSV), README | Docker build and run reproduce metrics within 1e-3 locally |
+
+### Final project
+
+| # | Module | Acceptance criteria |
+| --- | --- | --- |
+| M7 | FastAPI service: `POST /v1/escalation`, `POST /v1/chat`, `/healthz`, `/readyz`, `/metrics`; JSON logs with request id | TestClient tests; p95 < 300 ms for escalation locally |
+| M8 | Agent (LangGraph) + mock tools + Ollama client + extractive fallback | Works with Ollama down (fallback) and up; tool call shown in a test with a stubbed LLM |
+| M9 | Optional LangSmith tracing | No key -> no-op; key -> traces (documented, untestable here without a key) |
+| M10 | Serving image + `docker-compose.yml` (api, prometheus, grafana, loki, alloy, alertmanager, ollama profile) | `docker compose up` -> API healthy, Prometheus target up, Grafana dashboard shows traffic |
+| M11 | Grafana dashboard JSON + alert rules (error rate, p95 latency, escalation-rate band, LLM fallback rate) | Dashboard provisioned automatically; `promtool check rules` passes |
+| M12 | Prediction log + Evidently drift job + drift metrics | Report generated from synthetic traffic |
+| M13 | GitHub Actions `ci.yml` + `release.yml`, gitleaks, pre-commit | Workflows lint-checked locally (`actionlint` if available); not pushed |
+| M14 | Kubernetes manifests (kustomize) + minikube runbook + ServiceMonitor | `kubectl apply -k` works on minikube (if it starts here) |
+| M15 | Locust load test + SLO notes | Report of a local run |
+| M16 | Docs: README overhaul, runbook, evidence pack checklist | Clean-clone walkthrough written |
+
+---
+
+## 7. Observability plan
+
+**Metrics** (all prefixed `support_`):
+
+| Metric | Type | Labels | Use |
+| --- | --- | --- | --- |
+| `http_requests_total`, `http_request_duration_seconds` | counter / histogram | handler, method, status | RED dashboard, latency SLO (instrumentator) |
+| `support_escalation_decisions_total` | counter | decision | Escalation rate. Offline it's ~26%; an alert fires if the 1-hour rate leaves a configured band |
+| `support_escalation_probability` | histogram | | Score distribution shift (cheap drift signal) |
+| `support_retrieval_top1_score` | histogram | | Falling scores mean questions are moving outside the KB |
+| `support_llm_requests_total`, `support_llm_latency_seconds` | counter / histogram | outcome (ok/timeout/error/fallback) | LLM health and fallback rate |
+| `support_tool_calls_total` | counter | tool, outcome | Agent behaviour |
+| `support_model_info` | gauge (=1) | model_version, data_version, git_sha | Which model is live |
+| `support_drift_share`, `support_drift_detected` | gauge | | Pushed by the drift job |
+
+**Dashboards:** API overview (RED + SLO), model behaviour (escalation rate, score distributions,
+retrieval scores, model version), LLM/agent (latency, fallback, tool calls), logs panel (Loki).
+
+**Alerts:** 5xx rate > 5% for 5 min; p95 latency above SLO for 10 min; escalation rate outside the band
+for 30 min; LLM fallback rate > 20% for 10 min; drift detected; target down.
+
+**Logs:** one JSON line per request (request_id, route, latency, decision, model_version, no raw query by
+default). **Traces:** LangSmith for agent/LLM steps when enabled.
+
+---
+
+## 8. Security and secrets
+
+- Secrets only in env vars or git-ignored files (`.env`, `.dvc/config.local`). `.env.example` lists names only.
+- gitleaks in CI and pre-commit. The container runs as a non-root user; dependencies are pinned.
+- Pickled model artifacts are loaded only from our own registry or DVC remote (sklearn models are pickles).
+- API input validation: max query length (500 chars, same as the validation gate); no raw-query logging by default.
+- Grafana admin password comes from env, not the default `admin/admin`.
+
+---
+
+## 9. Progress log
+
+| Date | Module | Result |
+| --- | --- | --- |
+| 2026-11-30 | setup | `rough-dev` created from `main` (a96b9d6). 40 tests pass, DVC up to date. Plan written. |
+
+---
+
+## 10. Research log
+
+Searches run 2026-11-30 to check that choices are current. Findings that changed or confirmed a decision:
+
+| Topic | Finding | Decision | Source |
+| --- | --- | --- | --- |
+| MLflow stages vs aliases | Stages deprecated from 2.9, removal planned for a future major; aliases are the replacement (champion/challenger) | D9 | [mlflow#10336](https://github.com/mlflow/mlflow/issues/10336), [MLflow registry docs](https://mlflow.org/docs/latest/ml/model-registry) |
+| DagsHub + MLflow | DagsHub supports MLflow 3.x and the registry; alias support not documented | D9, D10 (check at runtime) | [DagsHub blog](https://dagshub.com/blog/dagshub-now-supports-mlflow-3-x/) |
+| FastAPI metrics | instrumentator = simplest Prometheus-native RED metrics; OTel needs a collector, pays off with traces | D21 | [instrumentator](https://github.com/trallnag/prometheus-fastapi-instrumentator), [PromLabs](https://promlabs.com/blog/2025/07/17/why-i-recommend-native-prometheus-instrumentation-over-opentelemetry/), [fastapi-observability](https://github.com/blueswen/fastapi-observability) |
+| Log shipping | Promtail EOL 2026-03-02; Alloy is the replacement, with a converter | D22 | [Loki docs: Promtail](https://grafana.com/docs/loki/latest/send-data/promtail/), [Alloy migration](https://grafana.com/docs/alloy/next/set-up/migrate/from-promtail/) |
+| LLM tracing | Langfuse core MIT, free self-host; LangSmith self-host is enterprise-only; LangSmith supports OTel; ClickHouse acquired Langfuse Jan 2026 | D19 | [Langfuse vs LangSmith](https://js-sdk-v4-docs-snapshot.langfuse.com/faq/all/langsmith-alternative/), [DataCamp](https://www.datacamp.com/id/blog/langfuse-vs-langsmith) |
+| Drift monitoring | Evidently open source, text drift via domain classifier + text descriptors; latest seen 0.7.23 (Sep 2026); API changed since 0.4 | D24 (check the API when building M12) | [PyPI evidently](https://pypi.org/project/evidently/), [text drift tutorial](https://www.evidentlyai.com/blog/tutorial-detecting-drift-in-text-data) |
+| Embedding models | MTEB retrieval: bge-small-en-v1.5 53.9 vs all-MiniLM-L6-v2 42.9; MiniLM smaller/faster | D2 (sweep both) | [Supermemory benchmark](https://supermemory.ai/blog/best-open-source-embedding-models-benchmarked-and-ranked/), [General Compute](https://www.generalcompute.com/blog/embedding-model-benchmarks-speed-vs-quality-for-rag-retrieval) |
+| Local LLM | Ollama serves an OpenAI-compatible API at `:11434/v1`; small models are viable on CPU; warm replies are much faster than cold | D15, D16 | [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) |
+| CI/CD | Tests gate the image build; `docker/build-push-action` + GHA cache; GHCR via `GITHUB_TOKEN`; metadata-action tags; gitleaks/Trivy as security gates | D29 | [GitHub blog: MLOps with Actions](https://github.blog/ai-and-ml/machine-learning/using-github-actions-for-mlops-data-science/), [DuqueOM portfolio CI](https://duqueom.github.io/ML-MLOps-Portfolio/architecture/cicd) |
+| Local Kubernetes | kind for CI, k3d fastest locally, minikube fullest feature set | D28 (minikube is installed) | [Kind vs k3d vs Minikube 2026](https://devopsboys.com/blog/kind-vs-k3d-vs-minikube-local-kubernetes-2026), [reintech comparison](https://reintech.io/blog/kind-vs-minikube-vs-k3d-local-kubernetes-comparison) |
+| Free hosting | Render free sleeps after 15 min, bandwidth cut to 5 GB (Apr 2026); HF Docker Spaces may now need PRO (sources conflict); Fly.io free ended Oct 2024 | D30 (documented only) | [snapdeploy state of free hosting](https://snapdeploy.dev/state-of-free-hosting), [Fly.io python hosting](https://fly.io/learn/python-hosting/) |
+
+---
+
+## 11. Open questions and risks
+
+| Item | Plan |
+| --- | --- |
+| DagsHub alias API may not work | `register.py` checks for it and falls back to a `champion=true` version tag; logged in this doc |
+| Torch CPU wheel makes the image large (~1 GB) | Multi-stage build, CPU index URL. fastembed (ONNX) is the fallback if the size hurts, at the cost of matching embeddings exactly between train and serve |
+| Templated data makes the escalation task easy (expect very high F1) | State it plainly in the README's known limits; the grouping already removes trivial copies |
+| Ollama on CPU is slow on the first (cold) reply | Warm-up call at startup, timeout + extractive fallback (D16) |
+| Minikube may not start on this machine (Docker driver) | Manifests are still delivered and validated with `kubectl apply --dry-run=client` |
