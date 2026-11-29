@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support escalation</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1d2330; --muted: #5d6677; --line: #e3e6eb;
+    --esc: #c2410c; --esc-bg: #fff1e8; --ok: #15803d; --ok-bg: #ecfdf3; --accent: #2747d0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151b; --card: #1a1f27; --ink: #e8ebf0; --muted: #9aa3b2; --line: #2a313c;
+            --esc: #fb923c; --esc-bg: #2b1a10; --ok: #4ade80; --ok-bg: #0f2418; --accent: #8ea2ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 24px 48px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+  .tabs button { border: 1px solid var(--line); background: var(--card); color: var(--muted); padding: 7px 14px; border-radius: 8px; cursor: pointer; font: inherit; }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+  label { font-weight: 600; display: block; margin-bottom: 6px; }
+  textarea, input[type=text] { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  textarea { min-height: 70px; resize: vertical; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  .primary:disabled { opacity: .6; cursor: wait; }
+  .chip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+  .verdict { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .badge { font-weight: 700; padding: 6px 12px; border-radius: 8px; }
+  .badge.esc { color: var(--esc); background: var(--esc-bg); }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); }
+  .bar { position: relative; height: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; flex: 1; min-width: 200px; }
+  .bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; }
+  .bar .thr { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--ink); }
+  .muted { color: var(--muted); font-size: 13px; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  .words { line-height: 2.2; }
+  .words span { padding: 3px 5px; border-radius: 5px; margin-right: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  .match { border-top: 1px solid var(--line); padding: 10px 0; }
+  .match:first-child { border-top: 0; padding-top: 0; }
+  .match .head { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  .match p { margin: 4px 0 0; white-space: pre-line; max-height: 7.5em; overflow: hidden; }
+  .chat { display: flex; flex-direction: column; gap: 10px; max-height: 460px; overflow-y: auto; margin-bottom: 10px; }
+  .msg { max-width: 80%; padding: 10px 12px; border-radius: 12px; white-space: pre-line; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
+  .msg.bot { align-self: flex-start; background: var(--bg); border: 1px solid var(--line); }
+  .msg .src { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .error { color: var(--esc); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Support escalation</h1>
+  <span class="meta" id="model">loading model…</span>
+</header>
+<main>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="analyze">Analyze a query</button>
+    <button role="tab" aria-selected="false" data-tab="chat">Chat</button>
+    <a class="chip" href="/docs" style="margin-left:auto;align-self:center;text-decoration:none">API docs</a>
+  </div>
+
+  <section id="analyze">
+    <div class="card">
+      <label for="q">Customer message</label>
+      <textarea id="q" maxlength="500" placeholder="e.g. I was charged twice and nobody is helping me"></textarea>
+      <div class="row">
+        <button class="primary" id="go">Analyze</button>
+        <span class="muted">Try:</span>
+        <button class="chip" data-ex="how do I track my order">how do I track my order</button>
+        <button class="chip" data-ex="I want to speak to a real person right now">speak to a real person</button>
+        <button class="chip" data-ex="there is a problem with my payment, I was charged twice">charged twice</button>
+        <button class="chip" data-ex="I'd like to switch to another account">switch account</button>
+      </div>
+      <p class="error" id="err" hidden></p>
+    </div>
+
+    <div id="result" hidden>
+      <div class="card">
+        <div class="verdict">
+          <span class="badge" id="badge"></span>
+          <div class="bar" title="escalation probability; the line is the decision threshold">
+            <div class="fill" id="fill"></div><div class="thr" id="thr"></div>
+          </div>
+          <span id="prob" class="num"></span>
+        </div>
+        <p class="muted" id="why"></p>
+      </div>
+
+      <div class="card">
+        <h2>Which words drove the decision</h2>
+        <div class="words" id="words"></div>
+        <p class="muted">Each word was removed in turn and the message re-scored.
+          <span style="color:var(--esc)">Orange</span> words push towards a human,
+          <span style="color:var(--ok)">green</span> words push towards the bot answering. Darker = stronger.</p>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Signals the model saw</h2>
+          <table id="feats"></table>
+        </div>
+        <div class="card">
+          <h2>Closest knowledge-base answers</h2>
+          <div id="matches"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="chat" hidden>
+    <div class="card">
+      <div class="chat" id="log" aria-live="polite"></div>
+      <div class="row">
+        <input type="text" id="cq" maxlength="500" placeholder="Write as a customer…" style="flex:1">
+        <button class="primary" id="send">Send</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const FEATURE_LABELS = {
+  top1: "Best answer similarity", gap12: "Lead over 2nd answer", mean_topk: "Mean similarity (top-k)",
+  topk_intent_agreement: "Top answers agree on topic", query_len: "Message length (words)",
+};
+
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify(body) } : {});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : `HTTP ${res.status}`);
+  return data;
+}
+
+function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+
+async function loadModel() {
+  try {
+    const m = await api("/v1/model");
+    $("model").textContent = `model ${m.model_version} · threshold ${m.threshold.toFixed(3)} · ${m.embedding.split("/").pop()}`;
+  } catch { $("model").textContent = "model not ready"; }
+}
+
+function renderWords(expl) {
+  const max = Math.max(1e-6, ...expl.map((w) => Math.abs(w.contribution)));
+  $("words").innerHTML = expl.map((w) => {
+    const a = Math.min(1, Math.abs(w.contribution) / max) * 0.55;
+    const color = w.contribution >= 0 ? `rgba(234,88,12,${a})` : `rgba(22,163,74,${a})`;
+    return `<span style="background:${color}" title="${w.contribution >= 0 ? "+" : ""}${w.contribution.toFixed(3)}">${esc(w.word)}</span>`;
+  }).join(" ");
+}
+
+async function analyze() {
+  const query = $("q").value.trim();
+  if (!query) return;
+  $("go").disabled = true; $("err").hidden = true;
+  try {
+    const r = await api("/v1/escalation", { query, explain: true });
+    $("result").hidden = false;
+    $("badge").textContent = r.escalate ? "Escalate to a human" : "Bot can answer";
+    $("badge").className = "badge " + (r.escalate ? "esc" : "ok");
+    $("fill").style.width = `${(r.probability * 100).toFixed(1)}%`;
+    $("fill").style.background = r.escalate ? "var(--esc)" : "var(--ok)";
+    $("thr").style.left = `${(r.threshold * 100).toFixed(1)}%`;
+    $("prob").textContent = `${(r.probability * 100).toFixed(1)}%`;
+    $("why").textContent = `Escalation probability ${r.probability.toFixed(3)} vs threshold ${r.threshold.toFixed(3)} ` +
+      `(tuned on validation for best F1). Model ${r.model_version}, request ${r.request_id}.`;
+    renderWords(r.explanation || []);
+    $("feats").innerHTML = Object.entries(r.features).map(([k, v]) =>
+      `<tr><td>${FEATURE_LABELS[k] || k}</td><td class="num">${k === "query_len" ? v : v.toFixed(3)}</td></tr>`).join("");
+    $("matches").innerHTML = r.top_matches.map((m) =>
+      `<div class="match"><div class="head"><span>${esc(m.intent)}</span><span class="num">similarity ${m.score.toFixed(3)}</span></div>
+       <p>${esc(m.text)}</p></div>`).join("");
+  } catch (e) {
+    $("err").textContent = `Request failed: ${e.message}`; $("err").hidden = false;
+  } finally { $("go").disabled = false; }
+}
+
+function addMsg(text, who, src) {
+  const div = document.createElement("div");
+  div.className = `msg ${who}`;
+  div.innerHTML = esc(text) + (src ? `<span class="src">${esc(src)}</span>` : "");
+  $("log").appendChild(div); $("log").scrollTop = $("log").scrollHeight;
+}
+
+async function send() {
+  const query = $("cq").value.trim();
+  if (!query) return;
+  $("cq").value = ""; addMsg(query, "user"); $("send").disabled = true;
+  try {
+    const r = await api("/v1/chat", { query });
+    const src = r.escalated ? `handed to a human · ticket ${r.ticket_id}` :
+      (r.source === "llm" ? "written by the LLM from KB answers" : "best knowledge-base answer");
+    addMsg(r.answer, "bot", `${src} · escalation p=${r.probability.toFixed(2)}`);
+  } catch (e) { addMsg(`Error: ${e.message}`, "bot"); }
+  finally { $("send").disabled = false; $("cq").focus(); }
+}
+
+document.querySelectorAll("[data-ex]").forEach((b) => b.onclick = () => { $("q").value = b.dataset.ex; analyze(); });
+document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  $("analyze").hidden = b.dataset.tab !== "analyze"; $("chat").hidden = b.dataset.tab !== "chat";
+});
+$("go").onclick = analyze;
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) analyze(); });
+$("send").onclick = send;
+$("cq").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+loadModel();
+</script>
+</body>
+</html>
