@@ -1,6 +1,7 @@
-# Production override: run the images CI built and pushed to GHCR instead of building on the VM.
-#   REGISTRY=ghcr.io/<owner>/<repo> IMAGE_TAG=sha-<commit> \
-#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.prod.yml up -d
+# Production override (cloud VM): run the images CI pushed to GHCR, and put Caddy (HTTPS) in front.
+#   REGISTRY=ghcr.io/<owner>/<repo> IMAGE_TAG=sha-<commit> DOMAIN=<vm-ip>.sslip.io #   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.prod.yml up -d
+# Only Caddy's 80/443 should be reachable from the internet (cloud firewall); everything else stays
+# internal or behind an SSH tunnel (see deploy/cloud/README.md).
 services:
   api:
     image: ${REGISTRY:?set REGISTRY}/api:${IMAGE_TAG:-latest}
@@ -10,3 +11,23 @@ services:
     build: !reset null
   trainer:
     image: ${REGISTRY:?set REGISTRY}/trainer:${IMAGE_TAG:-latest}
+  grafana:
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.${DOMAIN:?set DOMAIN}
+  caddy:
+    image: caddy:2.10-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    volumes:
+      - ./deploy/cloud/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - api
+      - grafana
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

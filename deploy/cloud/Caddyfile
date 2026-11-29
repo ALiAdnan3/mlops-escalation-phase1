@@ -1,0 +1,10 @@
+# Public entry point on the VM. Caddy gets and renews Let's Encrypt certificates by itself.
+# DOMAIN can be a free wildcard-DNS name built from the VM's IP, e.g. 20.1.2.3.sslip.io
+app.{$DOMAIN} {
+	encode gzip
+	reverse_proxy api:8000
+}
+
+grafana.{$DOMAIN} {
+	reverse_proxy grafana:3000
+}
