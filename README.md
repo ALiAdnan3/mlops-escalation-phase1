@@ -189,6 +189,22 @@ The optional LLM (Ollama, `--profile llm`, or any OpenAI-compatible endpoint) on
 queries the model cleared, with a timeout and an extractive fallback. LangSmith tracing turns on when
 `LANGSMITH_TRACING`/`LANGSMITH_API_KEY` are set.
 
+### Production hardening (`src/serving/protection.py`, `src/common/resilience.py`)
+
+| Concern | What the API does | Setting |
+| --- | --- | --- |
+| Abuse / fair use | per-client rate limit (API key, else IP): `429` + `Retry-After` + `X-RateLimit-*` | `RATE_LIMIT=60/minute`, `RATE_LIMIT_STORAGE_URI` (Redis for replicas) |
+| Authentication | optional `X-API-Key` on `/v1/*` (constant-time check); admin endpoints use `ADMIN_TOKEN` | `API_KEYS=k1,k2` (empty = open demo) |
+| Overload | load shedding: `503` + `Retry-After: 1` once too many requests are in flight; `413` for bodies over 16 KB | `MAX_INFLIGHT=32`, `MAX_BODY_BYTES` |
+| Browser security | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, CSP on the UI, CORS allow-list | `CORS_ORIGINS` |
+| Flaky dependencies | retries with exponential backoff + full jitter (transient errors only, `Retry-After` honoured) | `LLM_RETRIES` |
+| Dead LLM | circuit breaker: after 3 failures chat answers extractively at once, one trial call every 30 s | `LLM_BREAKER_FAILURES`, `LLM_BREAKER_RESET_S` |
+| New model on live traffic | shadow scoring: the challenger scores every request after the response is sent; only agreement is recorded | `SHADOW_MODEL_URI=models:/escalation-model@challenger` |
+| Request tracing | OpenTelemetry spans (request, model.predict, model.explain, outgoing calls) to Tempo; `trace_id` in every log line | `OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318` |
+
+Load test with an SLO gate: `pip install -r requirements-dev.txt` then `make load-test API_PORT=8001`
+(Locust; fails if p95 > 500 ms or errors > 0.5 %). Model documentation: [docs/model_card.md](docs/model_card.md).
+
 ## Observability
 
 `make up` starts API, MLflow, trainer, Prometheus, Alertmanager, Pushgateway, Grafana, Loki and Alloy
@@ -197,6 +213,12 @@ queries the model cleared, with a timeout and an extractive fallback. LangSmith 
 (champion version, drift share vs threshold, retraining runs, escalation rate band, probability and
 retrieval-score distributions, logs). Alert rules (tested with `promtool test rules`): 5xx ratio, p95
 latency SLO, escalation rate outside 15-40 %, LLM fallback rate, `DriftDetected`, `RetrainFailed`, target down.
+
+A third dashboard, **Reliability & SLOs**, tracks two SLOs (99.5 % of `/v1` requests without 5xx; 99 % under
+500 ms) with Google-SRE multi-window burn-rate alerts (`deploy/compose/prometheus/slo.yml`, unit-tested with
+promtool), plus refused requests (429/401/503/413), the LLM circuit state and shadow-vs-champion agreement.
+**Traces** go API/trainer → Alloy (OTLP) → Tempo; in Grafana, a log line's `trace_id` opens its trace and a
+span links back to its logs.
 
 ## Closed loop: drift → retrain → promote / rollback
 
@@ -223,6 +245,13 @@ MLflow registry ◄── promote / reject ◄── challenger vs champion ◄�
    `python -m src.registry.promote rollback`) swaps `champion` and `previous`. The API follows within 30 s.
 
 Trainer status: `GET localhost:8100/status`; latest Evidently report: `GET localhost:8100/drift/report`.
+
+**With Airflow** (`make up-airflow`, UI <http://127.0.0.1:8088>, login `airflow`/`airflow`): the DAG
+`escalation_retrain` owns steps 3-5 as separate tasks: `check_preconditions` → `train_challenger` →
+`wait_for_training` → `gate` → promote or `keep_champion` → `verify_serving` (the API really serves the new
+version) → `rollback_if_unhealthy`. It runs every 15 minutes (skips unless drift *and* new labels) and on
+every `DriftDetected` alert, which the trainer relays through the Airflow REST API. `escalation_rollback`
+is a one-click rollback. Without the layer the trainer runs the same loop in-process.
 Step-by-step demo script: [docs/demo.md](docs/demo.md).
 
 ## CI/CD
@@ -257,14 +286,18 @@ A model or data change that is worse than production fails `ci.yml`, so `deploy.
 
 ```
 data/{raw,interim,processed}/   DVC-tracked stage outputs; data/new_batches/ = labelled drift batches
-configs/schema.yaml             frozen intents/categories (A)
-configs/labels.yaml             frozen escalation rules R0-R3 (B)
+configs/                        schema.yaml (frozen intents, A), labels.yaml (escalation rules R0-R3, B)
 params.yaml                     one section per owner; global seed = 42
-src/                            one script per pipeline stage + model.py, promote.py, drift.py, retrain.py
-src/serving/                    FastAPI app, UI (static/index.html), telemetry, model store, LLM writer
-src/retraining/service.py                   trainer service (drift loop, retraining, rollback)
-scripts/                        reproduce_check.py, export_runs.py
-deploy/compose/ deploy/k8s/ deploy/cloud/   observability configs, Kubernetes manifests, VM runbook
-tests/                          schema, leakage, label, features, service, closed-loop tests
+src/common/                     MLflow/provenance, JSON logs, retries + circuit breaker, tracing
+src/data/                       ingest, validate, labels, split, kb                 (DVC stages)
+src/training/                   features, model, metrics, baseline, train, evaluate (DVC stages)
+src/registry/                   register, champion/challenger policy + rollback, bootstrap
+src/monitoring/                 drift (Evidently), drift simulator
+src/retraining/                 challenger retraining + gate, trainer service
+src/serving/                    FastAPI app, protection, shadow, model store, LLM writer, UI
+tests/                          unit/contract tests; tests/load/ Locust
+deploy/compose/                 Prometheus (alerts, SLOs), Grafana, Loki, Alloy, Tempo, Alertmanager
+deploy/airflow/ deploy/k8s/ deploy/cloud/   Airflow layer, Kubernetes manifests, VM runbook
+docs/                           demo script, model card, learning guide
 reports/                        validation, EDA, split, baseline/candidate/registered metrics, figures
 ```

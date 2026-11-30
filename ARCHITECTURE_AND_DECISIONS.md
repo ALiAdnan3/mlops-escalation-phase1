@@ -103,17 +103,21 @@ Key idea: **the escalation decision is a deterministic, versioned ML model, not 
 writes answers for queries the model has cleared. That keeps the risky decision reproducible and
 measurable, which matches the Phase 1 note that LLM self-confidence is out of scope.
 
-### Repo layout (additions in bold)
+### Repo layout (after D44)
 
 ```
-src/                 pipeline stages (existing) + tracking.py, features.py, train.py, evaluate.py, register.py
-src/serving/         **FastAPI app: main.py, schemas.py, settings.py, agent.py, tools.py, telemetry.py**
-scripts/             **reproduce_check.py, export_runs.py, promote.py**
-models/              **champion artifact (DVC output, git-ignored)**
-deploy/compose/      **prometheus/, grafana/, loki/, alloy/, alertmanager/ configs**
-deploy/k8s/          **kustomize base + minikube overlay**
-.github/workflows/   **ci.yml, release.yml**
-Dockerfile  docker-compose.yml  Makefile  pyproject.toml (tool config only)
+src/common/          tracking.py (MLflow + provenance), logs.py (JSON logs), resilience.py (retry, breaker), tracing.py (OTel)
+src/data/            ingest, validate, labels, split, kb                     (DVC stages, A + B)
+src/training/        features, model, metrics, baseline, train, evaluate, pyfunc
+src/registry/        register, promote (champion/challenger/rollback), bootstrap
+src/monitoring/      drift (Evidently), simulate (SMS-style shift)
+src/retraining/      retrain (challenger + gate), service (trainer API: drift loop, alerts, retrain, rollback)
+src/serving/         main (FastAPI), protection, shadow, model_store, llm, telemetry, settings, static/ UI
+tests/               unit + contract tests; tests/load/ Locust
+deploy/compose/      prometheus/ (alerts, slo + tests), grafana/, loki/, alloy/, tempo/, alertmanager/
+deploy/airflow/      DAGs + compose layer        deploy/k8s/  kustomize      deploy/cloud/  single-VM + Caddy
+.github/             workflows (ci, deploy, release), dependabot.yml
+docs/                demo.md, model_card.md, learning guide
 ```
 
 ### Interface contract (frozen for parallel work; change only here)
@@ -208,6 +212,16 @@ Format: decision, alternatives considered, why. "Frozen" means it came from the 
 | D41 | **`huggingface_hub` 0.26.5 → 2.5.0** (A's pin) | old sentence-transformers 3.x | sentence-transformers 6 / transformers 5 need hub ≥1.0. Verified: `dvc repro -f ingest` produced a byte-identical `bitext.parquet` (md5 `ef4d4e2d…`). |
 | D42 | **Trainer = one FastAPI worker** (drift loop thread + alert webhook + retrain + rollback) | separate cron drift job + retrain job | Fewer moving parts. The trigger still goes through Prometheus → Alertmanager, so it is visible and testable. Single-flight lock + 15-min cooldown against alert storms. **A drift alert only retrains when a labelled batch exists that the champion wasn't trained on**: persistent drift without new labels stays an alert for a human, instead of a futile retrain on the same data. |
 | D43 | **Airflow 3.4 orchestrates retraining** (optional layer `deploy/airflow`, `make up-airflow`): DAG `escalation_retrain` = check_preconditions → train_challenger → wait_for_training → gate → promote/keep → verify_serving → rollback_if_unhealthy; DAG `escalation_rollback` on demand. Runs every 15 min and on every DriftDetected alert (trainer relays it via the Airflow REST API) | in-process retrain only (D42); Prefect / Dagster; KubernetesPodOperator | Airflow is the most widely used orchestrator, and gives retries, run history, a graph UI and an audit trail per retrain. The DAG only calls the trainer's HTTP API, so the stock `apache/airflow` image works (no torch in Airflow; the official guidance is to keep heavy deps out of the scheduler). LocalExecutor + Postgres, no Redis/Celery: one machine. The gate is its own task (`retrain.gate` reads both models' scores from the retrain run), and a post-promotion check that the API really serves the new version rolls back automatically if it fails. Without the layer, D42 behaviour is unchanged (small VM). |
+| D44 | **`src/` split into packages by responsibility**: `common` (MLflow/provenance, logs, resilience, tracing), `data`, `training`, `registry`, `monitoring`, `retraining`, `serving` | flat `src/` (Phase 1); one package per team member | 25 modules in one folder hid the architecture. Packages follow the lifecycle (data -> training -> registry -> serving -> monitoring -> retraining), so a reader finds code by asking "which stage?". Pure `git mv` + reference rewrite; `dvc repro` reproduced the committed metrics exactly. |
+| D45 | **Retries: tenacity, exponential backoff with full jitter, transient errors only, Retry-After honoured** (`src/common/resilience.py`) on LLM, API reload, Airflow trigger, Pushgateway, model download; Airflow tasks use `retry_exponential_backoff` | fixed-delay retries; retry everything; hand-written loops | Retrying a 400 just repeats the failure; retrying in lock-step after an outage makes it worse (thundering herd), which jitter prevents. tenacity is the standard Python library (9.2.1). Attempts x cap stays under each caller's deadline. |
+| D46 | **Circuit breaker on the LLM** (closed -> open after 3 failures -> half-open trial after 30 s), state exported as `support_llm_circuit_state` | pybreaker; timeouts only | Without it a dead LLM costs every chat request a 20 s timeout. Small own class (~50 lines) because pybreaker's async support is awkward and the pattern is worth reading; pybreaker 1.4.1 is the drop-in if more is needed. |
+| D47 | **API protection layer** (`src/serving/protection.py`): per-client rate limit (slowapi/limits, sliding-window counter, 429 + Retry-After + X-RateLimit-*), optional API keys (X-API-Key, constant-time compare), load shedding (503 over MAX_INFLIGHT), 413 over 16 KB, security headers + CSP on the UI, CORS allow-list | rate limit in Caddy (needs a plugin); Redis-only limiter; no auth | Standard edge protections for a public ML endpoint: abuse and cost control, fair share between clients, fail-fast under overload instead of collapsing latency for everyone. In-memory storage is per process; `RATE_LIMIT_STORAGE_URI=redis://...` shares limits across replicas. API keys off by default so the demo UI stays open. |
+| D48 | **Distributed tracing with OpenTelemetry -> Alloy (OTLP/HTTP :4318) -> Tempo 2.10**, Grafana links logs <-> traces via `trace_id` | Jaeger; Prometheus metrics only (D21) | D21 deferred OTel "until traces pay off"; with the trainer, Airflow and LLM calls in one request path they do. OTel is the vendor-neutral standard; Alloy was already running, so it doubles as the collector; Tempo fits the existing Grafana stack. Off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. |
+| D49 | **SLOs with multi-window multi-burn-rate alerts** (`deploy/compose/prometheus/slo.yml`): availability 99.5 % (no 5xx), latency 99 % < 500 ms; page at 14.4x (1h & 5m) / 6x (6h & 30m), ticket at 3x / 1x; rule unit tests with promtool | threshold alerts only (existing ApiHigh5xxRatio); Sloth/Pyrra generators | The Google SRE Workbook method: fast to fire on real outages, quiet on blips, quick to resolve. Hand-written (same output Sloth would generate) so the rules are readable for learning. |
+| D50 | **Shadow deployment**: the API scores every request with `SHADOW_MODEL_URI` (default `@challenger`) after the response is sent and records agreement / probability delta | canary split; A/B test | Lowest-risk way to see a candidate on live traffic: users only ever get the champion. Complements the offline gate (fixed test set) with today's traffic. Background task, so zero added latency; no alias = no shadow. |
+| D51 | **Load test with Locust and an SLO gate** (`tests/load/locustfile.py`, exits 1 if p95 > 500 ms or errors > 0.5 %) | k6; JMeter | Python team, Python test logic, live web UI. Locust kept out of the images (`requirements-dev.txt`). |
+| D52 | **Quality gates**: coverage floor 55 % (pytest-cov, current ~60 %), DAG import check, promtool + Alloy + compose validation, actionlint-clean workflows; Dependabot (pip/docker/actions, majors of torch/transformers ignored) | no coverage gate; Renovate | Each is a cheap CI check that catches a whole class of mistakes. Floor just under the current figure: catches untested new code without chasing a number (pipeline stages are covered end to end by `dvc repro`). |
+| D53 | **Model card** (`docs/model_card.md`, Mitchell et al. 2019) | none | Standard documentation of intended use, factors (writing style, rule groups), metrics and caveats; what a reviewer or auditor asks for first. |
 
 ---
 
@@ -341,6 +355,13 @@ Searches run 2026-11-30 to check that choices are current. Findings that changed
 | CI/CD | Tests gate the image build; `docker/build-push-action` + GHA cache; GHCR via `GITHUB_TOKEN`; metadata-action tags; gitleaks/Trivy as security gates | D29 | [GitHub blog: MLOps with Actions](https://github.blog/ai-and-ml/machine-learning/using-github-actions-for-mlops-data-science/), [DuqueOM portfolio CI](https://duqueom.github.io/ML-MLOps-Portfolio/architecture/cicd) |
 | Local Kubernetes | kind for CI, k3d fastest locally, minikube fullest feature set | D28 (minikube is installed) | [Kind vs k3d vs Minikube 2026](https://devopsboys.com/blog/kind-vs-k3d-vs-minikube-local-kubernetes-2026), [reintech comparison](https://reintech.io/blog/kind-vs-minikube-vs-k3d-local-kubernetes-comparison) |
 | Free hosting | Render free sleeps after 15 min, bandwidth cut to 5 GB (Apr 2026); HF Docker Spaces may now need PRO (sources conflict); Fly.io free ended Oct 2024 | D30 (documented only) | [snapdeploy state of free hosting](https://snapdeploy.dev/state-of-free-hosting), [Fly.io python hosting](https://fly.io/learn/python-hosting/) |
+| Orchestration | Airflow 3.4.0 current (Nov 2026); official compose uses Celery + Redis; LocalExecutor is enough for one machine | D43 | [Airflow announcements](https://airflow.apache.org/announcements/), [Running Airflow in Docker](https://airflow.apache.org/docs/apache-airflow/stable/howto/docker-compose/index.html) |
+| Rate limiting | slowapi (on `limits`) is the common FastAPI choice; return 429 + Retry-After + X-RateLimit-*; in-process storage is per instance, use Redis when scaled out | D47 | [slowapi guide (2026)](https://adhdecode.com/articles/fastapi/fastapi-rate-limiting-slowapi/), [limits vs slowapi](https://www.pistack.xyz/posts/2026-07-02-python-rate-limiting-limits-slowapi-flask-limiter-django-ratelimit/), [token bucket](https://www.freecodecamp.org/news/token-bucket-rate-limiting-fastapi/) |
+| Retries / circuit breaker | tenacity with jittered exponential waits (`wait_random_exponential`), retry transient errors only, size waits against the caller's timeout; pybreaker 1.4.1 is the established breaker | D45, D46 | [Retry with backoff and jitter](https://knowledgelib.io/software/patterns/retry-exponential-backoff/2026), [pybreaker](https://pypi.org/project/pybreaker/), [breaker comparison](https://bagowix.github.io/interlock/comparison/) |
+| Tracing | FastAPI + OTel -> collector -> Tempo; trace_id in JSON logs; Grafana `tracesToLogsV2` / Loki derived fields link the two | D48 | [otel-fastapi-lab](https://github.com/0niStack/otel-fastapi-lab), [logs-traces correlation lab](https://github.com/lm-academy/opentelemetry-course/blob/main/labs/section-single-system/lab-logs-traces-correlation.md) |
+| SLOs | Multi-window burn rates 14.4/6/3/1 on 1h-5m / 6h-30m / 1d-2h / 3d-6h; Sloth and Pyrra generate the same rules | D49 | [Sloth alert rules](https://sloth.dev/slo-plugins/core/alert_rules_v1/), [Sloth and Pyrra](https://computingforgeeks.com/slo-sloth-pyrra-prometheus-burn-rate-alerts/) |
+| Load testing | Locust for Python teams (live UI, Python logic); k6 for JS teams and CI thresholds | D51 | [k6 vs Locust 2026](https://pflb.us/blog/k6-vs-locust/) |
+| Shadow / production readiness | Shadow mode = lowest-risk evaluation on live traffic before a split; Google ML Test Score: 28 tests across data, model, infra, monitoring; model cards (Mitchell et al.) | D50, D53 | [Deployment strategies](https://www.amirhessam.com/two-cents/mlops-deployment-strategies.html), [ML Test Score paper](https://research.google.com/pubs/archive/46555.pdf), [Model cards guide](https://aisecurityandsafety.org/en/guides/model-cards-documentation/) |
 
 ---
 

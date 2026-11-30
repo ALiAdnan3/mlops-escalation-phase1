@@ -1,3 +1,4 @@
 # Developer-only tools, kept out of the images and requirements.lock.
 -r requirements.txt
 locust==2.47.0      # load tests: make load-test (tests/load/locustfile.py)
+markdown==3.11.3    # docs/learning/build_pdf.py (plus Chrome or Edge)
