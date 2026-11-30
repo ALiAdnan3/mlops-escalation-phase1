@@ -46,7 +46,10 @@ COPY models/champion/ models/champion/
 ENV MODEL_DIR=/app/models/champion \
     PREDICTION_LOG_PATH=/app/logs/predictions.jsonl \
     HF_HUB_OFFLINE=1 \
-    TRANSFORMERS_OFFLINE=1
+    TRANSFORMERS_OFFLINE=1 \
+    OMP_NUM_THREADS=1
+# OMP_NUM_THREADS=1: concurrent requests each running torch on every core oversubscribe the CPU.
+# Load test (D54): p50 190 -> 49 ms, p95 600 -> 210 ms at 10 users.
 RUN mkdir -p /app/logs && chown app:app /app/logs
 USER 10001
 EXPOSE 8000

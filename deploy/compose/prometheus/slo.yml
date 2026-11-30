@@ -10,6 +10,7 @@
 #   page:   14.4x over 1h and 5m   (2% of the monthly budget in an hour)
 #           6x    over 6h and 30m  (5% in six hours)
 #   ticket: 3x    over 1d and 2h,  1x over 3d and 6h
+# No 5xx at all means no 5xx series: `or vector(0)` keeps the SLI at 0 instead of empty.
 # Requests shed with 503 by the load shedder never reach the instrumented app, so they are counted
 # by support_requests_rejected_total instead (alert RequestsBeingShed in this file).
 
@@ -20,20 +21,20 @@ groups:
       # availability SLI: share of /v1 requests that failed with 5xx, per window
       - record: slo:api_errors:ratio_rate5m
         expr: |
-          sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[5m]))
+          (sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[5m])) or vector(0))
             / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[5m])), 1e-9)
       - record: slo:api_errors:ratio_rate30m
-        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[30m])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[30m])), 1e-9)
+        expr: (sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[30m])) or vector(0)) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[30m])), 1e-9)
       - record: slo:api_errors:ratio_rate1h
-        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[1h])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[1h])), 1e-9)
+        expr: (sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[1h])) or vector(0)) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[1h])), 1e-9)
       - record: slo:api_errors:ratio_rate2h
-        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[2h])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[2h])), 1e-9)
+        expr: (sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[2h])) or vector(0)) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[2h])), 1e-9)
       - record: slo:api_errors:ratio_rate6h
-        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[6h])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[6h])), 1e-9)
+        expr: (sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[6h])) or vector(0)) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[6h])), 1e-9)
       - record: slo:api_errors:ratio_rate1d
-        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[1d])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[1d])), 1e-9)
+        expr: (sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[1d])) or vector(0)) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[1d])), 1e-9)
       - record: slo:api_errors:ratio_rate3d
-        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[3d])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[3d])), 1e-9)
+        expr: (sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[3d])) or vector(0)) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[3d])), 1e-9)
 
       # latency SLI: share of /v1 requests slower than 500 ms (le="0.5" is a histogram bucket edge)
       - record: slo:api_slow:ratio_rate5m
@@ -47,7 +48,7 @@ groups:
 
       # remaining availability budget over 30 days (1 = untouched, 0 = spent), for the dashboard
       - record: slo:api_availability:error_budget_remaining
-        expr: 1 - (sum(increase(http_requests_total{handler=~"/v1/.*", status="5xx"}[30d])) / clamp_min(sum(increase(http_requests_total{handler=~"/v1/.*"}[30d])), 1)) / 0.005
+        expr: 1 - ((sum(increase(http_requests_total{handler=~"/v1/.*", status="5xx"}[30d])) or vector(0)) / clamp_min(sum(increase(http_requests_total{handler=~"/v1/.*"}[30d])), 1)) / 0.005
 
   - name: slo-alerts
     rules:

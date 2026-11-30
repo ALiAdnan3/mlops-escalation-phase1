@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import random
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -199,7 +200,8 @@ def ui():
 
 def shadow_compare(request: Request, background: BackgroundTasks, query: str, result: dict) -> None:
     # runs after the response is sent; skipped when busy, so optional work never competes with live traffic
-    if request.app.state.shadow and not _shedder.busy:
+    # sampled: shadowing every request doubles model CPU (load test: p95 10 s vs 0.6 s without it)
+    if request.app.state.shadow and not _shedder.busy and random.random() < get_settings().shadow_sample_rate:
         background.add_task(request.app.state.shadow.compare, query, result)
 
 

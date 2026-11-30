@@ -159,6 +159,8 @@ def test_overload_is_shed_with_503(client, monkeypatch):
 
 def test_shadow_model_compared_but_never_served(client, monkeypatch):
     from src.serving import shadow as shadow_mod
+    monkeypatch.setenv("SHADOW_SAMPLE_RATE", "1")
+    get_settings.cache_clear()
     s = shadow_mod.Shadow("models:/escalation-model@challenger")
     s.store._swap(make_model(), {"source": "test", "registry_version": "9"})
     monkeypatch.setattr(client.app.state, "shadow", s)

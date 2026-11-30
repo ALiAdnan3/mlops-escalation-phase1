@@ -30,6 +30,7 @@ class Settings(BaseSettings):
 
     # Shadow deployment: also score every request with this alias, off the response path, and compare
     shadow_model_uri: str | None = None     # e.g. models:/escalation-model@challenger
+    shadow_sample_rate: float = 0.25        # share of requests also scored by the shadow (it doubles CPU)
 
     # Protection (see protection.py)
     rate_limit_enabled: bool = True

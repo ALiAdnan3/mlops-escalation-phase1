@@ -443,6 +443,11 @@ the API, and blocks `/admin/*`. Only ports 80 and 443 are public.
 Google's *ML Test Score* rubric (28 tests across data, model, infrastructure and monitoring) is a good
 checklist for what is still missing.
 
+**A real result from this repo.** The first load test *failed* the gate: p95 10 s. Removing shadow scoring
+gave 600 ms (still failing); pinning PyTorch to one thread per request (`OMP_NUM_THREADS=1`) gave p50 49 ms
+and p95 210 ms. Lessons: measure before believing, shadowing every request doubles cost (so sample it),
+and with a threadpool each request should not also try to use every core (decision D54).
+
 ### H2. Coverage as a floor, not a goal
 The CI floor (55 %) sits just below the current figure: it catches new untested code without encouraging
 tests written only to move a number. Pipeline stages are covered end to end by `dvc repro`.

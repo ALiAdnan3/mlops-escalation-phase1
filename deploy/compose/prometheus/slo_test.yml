@@ -38,6 +38,18 @@ tests:
         alertname: ApiAvailabilityBudgetBurnFast
         exp_alerts: []
 
+  # No 5xx series at all: the SLI must be 0 (not empty) and the budget untouched.
+  - interval: 30s
+    input_series:
+      - series: 'http_requests_total{handler="/v1/escalation", method="POST", status="2xx"}'
+        values: "0+100x40"
+    promql_expr_test:
+      - expr: slo:api_errors:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'slo:api_errors:ratio_rate5m'
+            value: 0
+
   # Circuit breaker held open for 5 minutes -> warning.
   - interval: 1m
     input_series:

@@ -203,7 +203,9 @@ queries the model cleared, with a timeout and an extractive fallback. LangSmith 
 | Request tracing | OpenTelemetry spans (request, model.predict, model.explain, outgoing calls) to Tempo; `trace_id` in every log line | `OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy:4318` |
 
 Load test with an SLO gate: `pip install -r requirements-dev.txt` then `make load-test API_PORT=8001`
-(Locust; fails if p95 > 500 ms or errors > 0.5 %). Model documentation: [docs/model_card.md](docs/model_card.md).
+(Locust; fails if p95 > 500 ms or errors > 0.5 %). Measured at 10 users on a laptop: p50 49 ms, p95 210 ms,
+0 errors, after pinning torch to one thread per request and sampling shadow traffic (decision D54; before:
+p95 600 ms, and 10 s with every request shadowed). Model documentation: [docs/model_card.md](docs/model_card.md).
 
 ## Observability
 
