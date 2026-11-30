@@ -46,4 +46,7 @@ export ADMIN_TOKEN=change-me-admin        # whatever is in .env
   Allow about 2 minutes. Manual trigger as a fallback:
   `curl -X POST -H "X-Admin-Token: $ADMIN_TOKEN" $TRAINER/retrain`.
 - Retrain says "no labelled batches": run the `simulate batch` step.
+- Trainer logs `no labelled batch the champion hasn't been trained on`: on purpose. Drop a new batch
+  (`simulate batch`) and the next alert (or `POST /retrain`) uses it.
+- Order matters for a smooth take: create the batch **before** sending the shifted traffic.
 - Cooldown: a second drift alert within 15 minutes is ignored on purpose (`RETRAIN_COOLDOWN_S`).

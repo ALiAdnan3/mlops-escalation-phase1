@@ -212,7 +212,8 @@ MLflow registry ◄── promote / reject ◄── challenger vs champion ◄�
    predictions (retrieval features + predicted probability) with the champion's reference;
    `support_drift_share` goes past 0.5, `DriftDetected` fires, and Alertmanager calls the trainer.
 2. **New data:** `python -m src.simulate batch` writes a labelled batch from the new channel to
-   `data/new_batches/` (labels follow from the intent). Retraining refuses batches that fail validation.
+   `data/new_batches/` (labels follow from the intent). Retraining refuses batches that fail validation, and a
+   drift alert only starts a retrain when there is a batch the champion hasn't been trained on yet.
 3. **Retrain:** the champion's config is refit on train + batches, the threshold re-tuned on val + shifted
    val, and both models scored on the fixed clean test set and the shifted test set. Everything is logged
    as an MLflow run `retrain-<timestamp>`, and the challenger is registered.

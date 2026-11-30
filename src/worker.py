@@ -12,6 +12,7 @@ Run: uvicorn src.worker:app --port 8100
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -116,6 +117,9 @@ class Worker:
         cooldown_left = self.last_retrain_finished + self.s.retrain_cooldown_s - time.time()
         if trigger == "drift-alert" and cooldown_left > 0:
             return False, f"cooldown: {int(cooldown_left)}s left since the last run"
+        if trigger == "drift-alert" and not self.unseen_batches():
+            # drift without new labels: retraining on the same data can't help, the alert stays for a human
+            return False, "no labelled batch the champion hasn't been trained on"
         threading.Thread(target=self._retrain_job, args=(trigger,), daemon=True).start()
         return True, "started"
 
@@ -141,6 +145,12 @@ class Worker:
                 RETRAIN_RUNNING.set(0)
             self.last_retrain = {**report, "finished_at": time.time(), "duration_s": round(time.time() - start, 1)}
             self.last_retrain_finished = time.time()
+
+    def unseen_batches(self) -> list[str]:
+        """Labelled batch files the current champion was not trained on."""
+        _, model_dir, _ = self.champion()
+        seen = set(json.loads((model_dir / "config.json").read_text(encoding="utf-8")).get("batches") or [])
+        return [f.name for f in sorted(Path(self.s.batches_dir).glob("*.parquet")) if f.name not in seen]
 
     def notify_api(self) -> None:
         """Ask the API to pick up the new alias now (its poller would within RELOAD_INTERVAL_S anyway)."""
@@ -174,9 +184,11 @@ def require_admin(token: str | None) -> None:
 @app.post("/alerts")
 async def alerts(request: Request):
     body = await request.json()
+    received = [(a.get("labels", {}).get("alertname"), a.get("status")) for a in body.get("alerts", [])]
     firing = [a for a in body.get("alerts", []) if a.get("status") == "firing"
               and a.get("labels", {}).get("alertname") == "DriftDetected"]
     if not firing:
+        log.info("alert webhook ignored", extra={"decision": f"received={received}"})
         return {"started": False, "reason": "no firing DriftDetected alert"}
     started, reason = app.state.worker.start_retrain("drift-alert")
     log.info("drift alert received", extra={"decision": reason})

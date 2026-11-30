@@ -206,7 +206,7 @@ Format: decision, alternatives considered, why. "Frozen" means it came from the 
 | D39 | **Retraining refits the decision layer only** (frozen embedder + train-only KB) | fine-tune the embedder | Fast (about 2 min on CPU), deterministic, no KB leakage. Limitation: retrieval quality under drift doesn't improve (see README known limits). |
 | D40 | **`requirements.lock` compiled with uv's CPU torch backend, with the PyTorch CPU index written into the file** | separate install step | A plain `pip install -r requirements.lock` gets CPU torch everywhere (CI, Docker, Windows), with no 2 GB of CUDA wheels. `make lock` regenerates it. |
 | D41 | **`huggingface_hub` 0.26.5 → 2.5.0** (A's pin) | old sentence-transformers 3.x | sentence-transformers 6 / transformers 5 need hub ≥1.0. Verified: `dvc repro -f ingest` produced a byte-identical `bitext.parquet` (md5 `ef4d4e2d…`). |
-| D42 | **Trainer = one FastAPI worker** (drift loop thread + alert webhook + retrain + rollback) | separate cron drift job + retrain job | Fewer moving parts. The trigger still goes through Prometheus → Alertmanager, so it is visible and testable. Single-flight lock + 15-min cooldown against alert storms. |
+| D42 | **Trainer = one FastAPI worker** (drift loop thread + alert webhook + retrain + rollback) | separate cron drift job + retrain job | Fewer moving parts. The trigger still goes through Prometheus → Alertmanager, so it is visible and testable. Single-flight lock + 15-min cooldown against alert storms. **A drift alert only retrains when a labelled batch exists that the champion wasn't trained on**: persistent drift without new labels stays an alert for a human, instead of a futile retrain on the same data. |
 
 ---
 
@@ -317,6 +317,7 @@ default). **Traces:** LangSmith for agent/LLM steps when enabled.
 | 2026-11-30 | M5/M6 | `escalation-model` v1 registered, alias `champion`, reloads and predicts. reproduce check, runs export. |
 | 2026-11-30 | M7 | API + UI. 13 API tests. Real model: p50 31 ms / p95 48 ms (no explanation), p50 109 ms with explanation. (Windows `localhost` adds ~200 ms through IPv6 fallback; 127.0.0.1 doesn't.) |
 | 2026-11-30 | M8-M11 | Dockerfile (3 targets), drift simulation + Evidently monitor, trainer, bootstrap, CI eval gate, deploy workflow. Local closed loop: shifted F1 0.725 → **0.848**, clean F1 0.981 → 0.987, **promoted v2**; rollback v2→v1→v2 verified. 82 tests pass. promtool/amtool/actionlint/compose config all pass. |
+| 2026-11-30 | live stack | Full compose stack run locally (API on 8001). Fixes found live: (1) Evidently's default Wasserstein test flagged **clean** 150-sample windows (share 0.5), so switched to K-S: clean 0.0, shifted 1.0; (2) Loki's distroless image couldn't write its volume, so a `loki-init` chown one-shot; (3) the first drift webhook was lost because I recreated the trainer while it was being handled, so `/alerts` now logs ignored payloads. Verified: bootstrap registers v1, API loads `@champion` from the registry, drift share 1.0 on SMS traffic, DriftDetected fires, Alertmanager → trainer webhook, in-container retrain (230 s) promotes v2 (shifted F1 0.725 → 0.851), **API hot-swaps to v2 with no restart**. |
 | 2026-11-30 | M12 | Cloud VM kit (Caddy + sslip.io, setup script, runbook), closed-loop Grafana panels, README, demo script. |
 
 ---
