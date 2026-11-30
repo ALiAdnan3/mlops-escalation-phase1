@@ -168,13 +168,13 @@ class GateClient:
     def __init__(self, metrics):
         from types import SimpleNamespace as NS
         self.NS, self.metrics = NS, metrics
-        self.aliases, self.tags = {"champion": "1"}, {}
+        self.aliases, self.tags, self.trained_against = {"champion": "1"}, {}, "1"
 
     def get_model_version(self, name, version):
-        return self.NS(run_id="run-2", version=version, tags={})
+        return self.NS(run_id="run-2", version=version, tags=dict(self.tags))
 
     def get_run(self, run_id):
-        return self.NS(data=self.NS(metrics=self.metrics))
+        return self.NS(data=self.NS(metrics=self.metrics, params={"champion_version": self.trained_against}))
 
     def get_model_version_by_alias(self, name, alias):
         if alias not in self.aliases:
@@ -232,3 +232,43 @@ def test_drift_alert_is_relayed_to_airflow(monkeypatch, tmp_path):
     w.s = worker_mod.WorkerSettings(airflow_url="http://airflow:8080")
     assert w.trigger_airflow({"trigger": "drift-alert"}) == "manual__1"
     assert calls == [("/auth/token", None), ("/api/v2/dags/escalation_retrain/dagRuns", "Bearer jwt")]
+
+
+def test_gate_is_idempotent_on_retry():
+    from src.retraining.retrain import gate
+    c = GateClient(retrain_run_metrics(0.85))
+    assert gate(c, "escalation-model", "2", 0.005)[0]
+    c.aliases["champion"] = "1"                       # if it re-decided, it would promote again
+    ok, reasons = gate(c, "escalation-model", "2", 0.005)
+    assert ok and reasons == ["already decided: promoted"] and c.aliases["champion"] == "1"
+
+
+def test_gate_refuses_when_the_champion_moved_since_training():
+    from src.retraining.retrain import gate
+    c = GateClient(retrain_run_metrics(0.85))
+    c.trained_against = "0"                           # e.g. a rollback happened while training
+    with pytest.raises(ValueError, match="compared with v0"):
+        gate(c, "escalation-model", "2", 0.005)
+    assert c.aliases == {"champion": "1"}
+
+
+def test_cancelled_trial_call_does_not_wedge_the_breaker(monkeypatch):
+    import asyncio
+
+    from src.common import resilience
+    from src.serving import llm
+    from src.serving.settings import Settings
+    now = [0.0]
+    monkeypatch.setattr(resilience.time, "monotonic", lambda: now[0])
+    b = resilience.CircuitBreaker("t", failure_threshold=1, reset_timeout_s=10)
+    monkeypatch.setattr(llm, "breaker", b)
+    b.record_failure()
+    now[0] = 10                                       # half-open: the next call is the trial
+
+    async def cancelled(*_):
+        raise asyncio.CancelledError
+    monkeypatch.setattr(llm, "_complete", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(llm.write_answer(Settings(llm_enabled=True), "q", ["kb answer"]))
+    now[0] = 20
+    assert b.allow()                                  # the trial slot was released (back to open, then half-open)

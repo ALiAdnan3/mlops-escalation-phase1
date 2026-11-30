@@ -35,9 +35,13 @@ class Shadow:
         try:
             self.store.refresh()
         except Exception as e:
-            if self.store.ready:
-                log.info("shadow alias gone (%s); shadowing paused", type(e).__name__)
-            self.store.clear()
+            # alias deleted -> stop shadowing; anything else (registry blip) -> keep the loaded model
+            if "RESOURCE_DOES_NOT_EXIST" in str(getattr(e, "error_code", "")) or "not found" in str(e).lower():
+                if self.store.ready:
+                    log.info("shadow alias gone; shadowing paused")
+                self.store.clear()
+            else:
+                log.warning("shadow refresh failed (%s); keeping the current shadow model", type(e).__name__)
 
     def compare(self, query: str, champion: dict) -> None:
         model, info = self.store.current()

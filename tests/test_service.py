@@ -166,3 +166,18 @@ def test_shadow_model_compared_but_never_served(client, monkeypatch):
     r = client.post("/v1/escalation", json={"query": "talk to a human agent", "explain": False})
     assert r.json()["model_version"] == "test-v1"                          # champion answered
     assert shadow_mod.SHADOW_PREDICTIONS.labels("agree")._value.get() == before + 1
+
+
+def test_made_up_api_keys_do_not_get_their_own_rate_limit(client, monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT", "2/minute")
+    get_settings.cache_clear()
+    codes = [client.post("/v1/escalation", json={"query": "refund please", "explain": False},
+                         headers={"X-API-Key": f"random-{i}"}).status_code for i in range(3)]
+    assert codes == [200, 200, 429]                  # all counted against the client IP
+
+
+def test_body_without_content_length_is_refused(client):
+    def chunks():
+        yield b'{"query": "refund please"}'
+    r = client.post("/v1/escalation", content=chunks(), headers={"content-type": "application/json"})
+    assert r.status_code == 411 and r.headers["x-content-type-options"] == "nosniff"

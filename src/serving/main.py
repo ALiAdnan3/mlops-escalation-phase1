@@ -134,9 +134,6 @@ _settings = get_settings()
 # rate limiting (slowapi): limiter on app.state, 429 handler with Retry-After
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, rate_limited)
-if _settings.cors_origin_list:      # browsers may call the API only from these origins
-    app.add_middleware(CORSMiddleware, allow_origins=_settings.cors_origin_list, allow_methods=["GET", "POST"],
-                       allow_headers=["Content-Type", "X-API-Key", "X-Request-ID"])
 setup_tracing("escalation-api", app)          # no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set
 _shedder = LoadShedder(_settings.max_inflight)
 
@@ -164,6 +161,12 @@ async def request_context(request: Request, call_next):
                                    "status": response.status_code,
                                    "latency_ms": round((time.perf_counter() - start) * 1000, 1)})
     return response
+
+
+# added last = outermost, so even early refusals from `protection` (411/413/503) carry CORS headers
+if _settings.cors_origin_list:      # browsers may call the API only from these origins
+    app.add_middleware(CORSMiddleware, allow_origins=_settings.cors_origin_list, allow_methods=["GET", "POST"],
+                       allow_headers=["Content-Type", "X-API-Key", "X-Request-ID"])
 
 
 def live_model(request: Request):
@@ -195,7 +198,8 @@ def ui():
 
 
 def shadow_compare(request: Request, background: BackgroundTasks, query: str, result: dict) -> None:
-    if request.app.state.shadow:                 # runs after the response is sent
+    # runs after the response is sent; skipped when busy, so optional work never competes with live traffic
+    if request.app.state.shadow and not _shedder.busy:
         background.add_task(request.app.state.shadow.compare, query, result)
 
 

@@ -99,9 +99,11 @@ def run_scores(client, run_id: str) -> tuple[dict, dict]:
     """(challenger, champion) metrics a retrain run logged as `<who>_<split>_<metric>`."""
     out: dict = {"challenger": {}, "champion": {}}
     for key, value in client.get_run(run_id).data.metrics.items():
-        who, split, metric = key.split("_", 2)
-        if who in out:
-            out[who].setdefault(split, {})[metric] = value
+        parts = key.split("_", 2)
+        if len(parts) == 3 and parts[0] in out:
+            out[parts[0]].setdefault(parts[1], {})[parts[2]] = value
+    if not out["challenger"].get("test") or not out["champion"].get("test"):
+        raise ValueError(f"run {run_id} is not a retrain run (no champion_*/challenger_* test metrics)")
     return out["challenger"], out["champion"]
 
 
@@ -110,8 +112,20 @@ def gate(client, name: str, version: str, tolerance: float) -> tuple[bool, list[
 
     Uses the scores the retrain run logged for *both* models on the same fixed test sets, so a
     separate orchestrator step (Airflow) can run it later without re-scoring anything.
+
+    Idempotent: a version that was already decided returns its recorded decision (safe to retry).
+    Refuses (ValueError) if the champion moved since training (e.g. a rollback): the challenger was
+    compared with a model that no longer serves, so it must be retrained against the current one.
     """
-    challenger, champion = run_scores(client, client.get_model_version(name, version).run_id)
+    mv = client.get_model_version(name, version)
+    decided = (mv.tags or {}).get("promotion")
+    if decided in ("promoted", "rejected"):
+        return decided == "promoted", [f"already decided: {decided}"]
+    challenger, champion = run_scores(client, mv.run_id)
+    trained_against = client.get_run(mv.run_id).data.params.get("champion_version")
+    current = promote.get_alias(client, name, promote.CHAMPION)
+    if current is not None and trained_against not in (None, "None", current.version):
+        raise ValueError(f"champion is v{current.version} but v{version} was compared with v{trained_against}")
     ok, reasons = promote.decide(challenger, champion, tolerance)
     if ok:
         promote.promote(client, name, version)

@@ -137,9 +137,16 @@ const FEATURE_LABELS = {
   topk_intent_agreement: "Top answers agree on topic", query_len: "Message length (words)",
 };
 
-async function api(path, body) {
-  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" },
-                                         body: JSON.stringify(body) } : {});
+async function api(path, body, retried = false) {
+  // when the server requires API keys (API_KEYS), ask once and keep the key for this browser tab
+  const headers = { "Content-Type": "application/json" };
+  const key = sessionStorage.getItem("apiKey");
+  if (key) headers["X-API-Key"] = key;
+  const res = await fetch(path, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
+  if (res.status === 401 && !retried) {
+    const k = prompt("This API needs an API key:");
+    if (k) { sessionStorage.setItem("apiKey", k); return api(path, body, true); }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : `HTTP ${res.status}`);
   return data;

@@ -73,6 +73,9 @@ async def write_answer(settings: Settings, query: str, references: list[str]) ->
         breaker.record_failure()
         LLM_REQUESTS.labels("error").inc()
         log.warning("llm error (%s), using extractive answer", type(e).__name__)
+    except BaseException:                  # cancelled (client gone, shutdown): still settle the breaker,
+        breaker.record_failure()           # or a half-open trial slot would never be released
+        raise
     finally:
         LLM_LATENCY.observe(time.perf_counter() - start)
     return references[0], "extractive"

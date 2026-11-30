@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -177,14 +178,14 @@ class Worker:
         tolerance = yaml.safe_load(open("params.yaml", encoding="utf-8"))["evaluate"]["tolerance"]
         ok, reasons = gate(self.client, self.name, version, tolerance)
         RETRAINS.labels("promoted" if ok else "rejected").inc()
-        if ok:
-            self.notify_api()
+        if ok:      # in the background: the API reload may take minutes, the caller only needs the decision
+            threading.Thread(target=self.notify_api, daemon=True).start()
         log.info("gate", extra={"decision": "promoted" if ok else "rejected", "model_version": f"v{version}"})
         return ok, reasons
 
-    def trigger_airflow(self, conf: dict) -> str:
+    def trigger_airflow(self, conf: dict, run_id: str | None = None) -> str:
         """Start a DAG run through the Airflow 3 REST API (JWT from /auth/token). Returns the run id."""
-        return _post_dag_run(self.s, conf)
+        return _post_dag_run(self.s, conf, run_id)
 
     def notify_api(self) -> None:
         """Ask the API to pick up the new alias now (its poller would within RELOAD_INTERVAL_S anyway)."""
@@ -203,15 +204,18 @@ def _reload_api(api_url: str, token: str) -> None:
 
 
 @retrying(attempts=4, base=1.0, cap=10.0)
-def _post_dag_run(s: WorkerSettings, conf: dict) -> str:
-    """Start a DAG run through the Airflow 3 REST API (JWT from /auth/token). Returns the run id."""
+def _post_dag_run(s: WorkerSettings, conf: dict, run_id: str | None = None) -> str:
+    """POST a DAG run. With a run_id the call is idempotent: if a retry (or a re-sent alert) finds the
+    run already created, Airflow answers 409 and we treat that as success instead of starting a second run."""
     base = s.airflow_url.rstrip("/")
+    body = {"logical_date": None, "conf": conf} | ({"dag_run_id": run_id} if run_id else {})
     with httpx.Client(timeout=15) as c:
         tok = c.post(f"{base}/auth/token", json={"username": s.airflow_username, "password": s.airflow_password})
         tok.raise_for_status()
         run = c.post(f"{base}/api/v2/dags/{s.airflow_dag_id}/dagRuns",
-                     headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
-                     json={"logical_date": None, "conf": conf})
+                     headers={"Authorization": f"Bearer {tok.json()['access_token']}"}, json=body)
+        if run.status_code == 409 and run_id:
+            return run_id
         run.raise_for_status()
     return run.json()["dag_run_id"]
 
@@ -247,8 +251,12 @@ def alerts(body: Annotated[dict, Body()]):
         return {"started": False, "reason": "no firing DriftDetected alert"}
     if settings.airflow_url:
         # Airflow owns retraining: hand the alert over; the DAG decides whether there is anything to train on
+        # one DAG run per alert occurrence: Alertmanager re-sends the same alert (same fingerprint and
+        # startsAt), which maps to the same run id, so repeats are no-ops (idempotency key)
+        a = firing[0]
+        key = re.sub(r"[^A-Za-z0-9_.-]", "", f"{a.get('fingerprint', 'na')}_{a.get('startsAt', '')}")[:200]
         try:
-            run_id = app.state.worker.trigger_airflow({"trigger": "drift-alert"})
+            run_id = app.state.worker.trigger_airflow({"trigger": "drift-alert"}, run_id=f"drift_alert__{key}")
         except Exception as e:
             log.exception("airflow trigger failed")
             raise HTTPException(502, f"could not trigger Airflow: {type(e).__name__}") from e
@@ -271,9 +279,15 @@ def manual_retrain(x_admin_token: Annotated[str | None, Header()] = None, promot
 def run_gate(version: Annotated[str, Body(embed=True)], x_admin_token: Annotated[str | None, Header()] = None):
     require_admin(x_admin_token)
     w = app.state.worker
-    if w._job_lock.locked():
-        raise HTTPException(409, "a retraining run is in progress")
-    promoted, reasons = w.run_gate(version)
+    # hold the job lock, so a gate can't overlap a retrain or a second (retried) gate call
+    if not w._job_lock.acquire(blocking=False):
+        raise HTTPException(409, "a retraining run or another gate is in progress")
+    try:
+        promoted, reasons = w.run_gate(version)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    finally:
+        w._job_lock.release()
     return {"version": version, "promoted": promoted, "reasons": reasons,
             "aliases": promote.status(w.client, w.name)}
 

@@ -8,9 +8,11 @@ apache/airflow one: the DAG only talks HTTP.
       -> train_challenger    trainer fits + scores + registers a challenger (gate left to us)
       -> wait_for_training   sensor on the trainer's /status
       -> gate                champion vs challenger on the fixed clean + shifted test sets
-      -> branch: promoted -> verify_serving  (the API really serves the new version)
-                                 -> rollback_if_unhealthy  (only if verification failed)
+      -> branch: promoted -> verify_serving  (does the API really serve the new version?)
+                                 -> branch: healthy -> release_done | unhealthy -> rollback
                  rejected -> keep_champion
+Rollback runs only when verification itself says "unhealthy": a failed training or gate step never
+touches the serving model.
 
 Runs every 15 minutes (cheap: it skips unless there is drift *and* new labels) and on every
 DriftDetected alert, which the trainer relays here through the REST API with conf {"trigger": "drift-alert"}.
@@ -19,6 +21,7 @@ A second DAG, escalation_rollback, swaps champion and previous on demand.
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime, timedelta
 
 import requests
@@ -31,6 +34,12 @@ API = os.environ.get("API_URL", "http://api:8000")
 
 def _admin() -> dict:
     return {"X-Admin-Token": os.environ["ADMIN_TOKEN"]}
+
+
+def _client() -> dict:
+    """Headers for the public /v1 API: an API key when the API requires one (API_KEYS)."""
+    key = os.environ.get("API_KEY")
+    return {"X-API-Key": key} if key else {}
 
 
 def _status() -> dict:
@@ -77,12 +86,13 @@ def escalation_retrain():
     @task
     def train_challenger() -> float:
         trigger = get_current_context()["params"]["trigger"]
+        started_at = datetime.now().timestamp()          # before the call: a run may finish very fast
         r = requests.post(f"{TRAINER}/retrain", params={"promote": "false", "trigger": f"airflow-{trigger}"},
                           headers=_admin(), timeout=30)
         r.raise_for_status()
         if not r.json()["started"]:
             raise RuntimeError(f"trainer refused: {r.json()['reason']}")
-        return datetime.now().timestamp()
+        return started_at
 
     @task.sensor(poke_interval=20, timeout=3600, mode="reschedule")
     def wait_for_training(started_at: float) -> PokeReturnValue:
@@ -106,30 +116,45 @@ def escalation_retrain():
     def promoted_or_not(decision: dict) -> str:
         return "verify_serving" if decision["promoted"] else "keep_champion"
 
-    @task(retries=6, retry_delay=timedelta(seconds=20))
-    def verify_serving(decision: dict) -> None:
-        # the trainer already asked the API to reload; retries cover a slow model download
-        info = requests.get(f"{API}/v1/model", timeout=10).json()
-        if info.get("registry_version") != str(decision["version"]):
-            raise RuntimeError(f"API serves {info.get('model_version')}, expected v{decision['version']}")
-        sample = requests.post(f"{API}/v1/escalation", json={"query": "I want to talk to a human"}, timeout=10)
-        sample.raise_for_status()
-        print(f"API serves v{decision['version']}: {sample.json()}")
+    @task
+    def verify_serving(decision: dict) -> bool:
+        """Healthy = the API serves the new version and answers a request, within ~3 minutes (model download)."""
+        problem = "not checked"
+        for _ in range(18):
+            try:
+                info = requests.get(f"{API}/v1/model", headers=_client(), timeout=10).json()
+                if info.get("registry_version") == str(decision["version"]):
+                    sample = requests.post(f"{API}/v1/escalation", json={"query": "I want to talk to a human"},
+                                           headers=_client(), timeout=10)
+                    sample.raise_for_status()
+                    print(f"API serves v{decision['version']}: {sample.json()}")
+                    return True
+                problem = f"API serves {info.get('model_version')}, expected v{decision['version']}"
+            except requests.RequestException as e:
+                problem = f"{type(e).__name__}: {e}"
+            time.sleep(10)
+        print(f"unhealthy after promotion: {problem}")
+        return False
 
-    @task(trigger_rule="one_failed")
-    def rollback_if_unhealthy() -> None:
+    @task.branch
+    def healthy_or_rollback(healthy: bool) -> str:
+        return "release_done" if healthy else "rollback"
+
+    @task
+    def rollback() -> None:
         r = requests.post(f"{TRAINER}/rollback", headers=_admin(), timeout=60)
         r.raise_for_status()
-        print(f"rolled back: {r.json()}")
+        raise RuntimeError(f"new model unhealthy, rolled back: {r.json()}")   # mark the run failed for humans
 
     keep_champion = EmptyOperator(task_id="keep_champion")
+    release_done = EmptyOperator(task_id="release_done")
 
     started = train_challenger()
     check_preconditions() >> started                 # a short-circuit skip skips everything below
     decision = gate(wait_for_training(started))
     verify = verify_serving(decision)
     promoted_or_not(decision) >> [verify, keep_champion]
-    verify >> rollback_if_unhealthy()
+    healthy_or_rollback(verify) >> [release_done, rollback()]
 
 
 @dag(dag_id="escalation_rollback", schedule=None, start_date=datetime(2026, 11, 1), catchup=False,

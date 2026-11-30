@@ -4,7 +4,8 @@ Order of defence for a request to /v1/*:
   1. load shedding    more than MAX_INFLIGHT requests already running -> 503 + Retry-After at once.
                       Failing fast keeps latency flat for the requests we do accept, instead of
                       every request slowing down until all of them time out.
-  2. size limit       body over MAX_BODY_BYTES -> 413 before it is parsed.
+  2. size limit       body over MAX_BODY_BYTES -> 413 before it is parsed; no Content-Length (chunked
+                      upload) -> 411, since its size can't be checked up front.
   3. API key          if API_KEYS is set, a valid X-API-Key is required (401). Unset = open demo.
   4. rate limit       RATE_LIMIT per client (API key if given, else IP) -> 429 + Retry-After and
                       X-RateLimit-* headers. Sliding-window counter from the `limits` library via slowapi.
@@ -45,9 +46,13 @@ UI_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'sel
 
 
 def client_key(request: Request) -> str:
-    """Rate-limit identity: the API key (hashed, never stored raw) when sent, else the client IP."""
-    key = request.headers.get("x-api-key")
-    if key:
+    """Rate-limit identity: a *valid* API key (hashed, never stored raw), else the client IP.
+
+    Only configured keys count: otherwise a client could send a new made-up key with every request
+    and get a fresh budget each time.
+    """
+    key = request.headers.get("x-api-key") or ""
+    if key and any(hmac.compare_digest(key, k) for k in get_settings().api_key_list):
         return "key:" + hashlib.sha256(key.encode()).hexdigest()[:16]
     return "ip:" + get_remote_address(request)
 
@@ -59,7 +64,8 @@ limiter = Limiter(key_func=client_key, storage_uri=_settings.rate_limit_storage_
 
 
 def RATE_LIMIT() -> str:            # noqa: N802 - used like a constant in @limiter.limit(RATE_LIMIT)
-    """Read per request, so the limit can change with the settings (e.g. "60/minute", "10/second")."""
+    """The limit string ("60/minute", "10/second"), looked up per request from the (cached) settings,
+    so tests can change it by clearing the settings cache; in production it is fixed at start-up."""
     return get_settings().rate_limit
 
 
@@ -87,6 +93,11 @@ class LoadShedder:
         self.max_inflight, self.inflight = max_inflight, 0
         self._lock = asyncio.Lock()
 
+    @property
+    def busy(self) -> bool:
+        """Over half the slots in use: optional work (shadow scoring) should back off."""
+        return self.inflight * 2 >= self.max_inflight
+
     async def try_enter(self) -> bool:
         async with self._lock:
             if self.inflight >= self.max_inflight:
@@ -104,20 +115,25 @@ class LoadShedder:
 async def protect(request: Request, call_next, shedder: LoadShedder, max_body_bytes: int):
     """HTTP middleware body: shedding + size limit for /v1/*, security headers for everything."""
     guarded = request.url.path.startswith("/v1/") and request.method == "POST"
-    if guarded:
-        if int(request.headers.get("content-length") or 0) > max_body_bytes:
-            REJECTED.labels("too_large").inc()
-            return JSONResponse({"detail": "request body too large"}, status_code=413)
-        if not await shedder.try_enter():
-            REJECTED.labels("overloaded").inc()
-            return JSONResponse({"detail": "server busy, retry shortly"}, status_code=503,
+    entered = False
+    length = request.headers.get("content-length")
+    if guarded and length is None:
+        REJECTED.labels("no_length").inc()
+        response = JSONResponse({"detail": "Content-Length required"}, status_code=411)
+    elif guarded and int(length) > max_body_bytes:
+        REJECTED.labels("too_large").inc()
+        response = JSONResponse({"detail": "request body too large"}, status_code=413)
+    elif guarded and not (entered := await shedder.try_enter()):
+        REJECTED.labels("overloaded").inc()
+        response = JSONResponse({"detail": "server busy, retry shortly"}, status_code=503,
                                 headers={"Retry-After": "1"})
-    try:
-        response = await call_next(request)
-    finally:
-        if guarded:
-            await shedder.leave()
-    response.headers.update(SECURITY_HEADERS)
+    else:
+        try:
+            response = await call_next(request)
+        finally:
+            if entered:
+                await shedder.leave()
+    response.headers.update(SECURITY_HEADERS)            # early refusals get them too
     if request.url.path == "/":
         response.headers["Content-Security-Policy"] = UI_CSP
     return response

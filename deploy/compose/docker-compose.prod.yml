@@ -8,6 +8,9 @@ services:
     build: !reset null
     environment:
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set a strong ADMIN_TOKEN in .env}
+      # trust X-Forwarded-For from Caddy (another container); the API port is not published, so only Caddy
+      # can reach it. Without this every user shares Caddy's IP and one rate-limit budget.
+      FORWARDED_ALLOW_IPS: "*"
   bootstrap:
     image: ${REGISTRY:?set REGISTRY}/trainer:${IMAGE_TAG:-latest}
     build: !reset null
