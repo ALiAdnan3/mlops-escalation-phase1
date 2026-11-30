@@ -2,7 +2,7 @@
 # (they are plain shell lines) from Git Bash or PowerShell.
 PY ?= python
 
-.PHONY: install install-dev lint test reproduce reproduce-check serve up up-llm up-airflow down load-test evidence lock
+.PHONY: install install-dev lint test reproduce reproduce-check serve up up-llm up-airflow down load-test agent-evals evidence lock
 API_PORT ?= 8000
 
 install:            ## exact versions used for the registered run
@@ -44,6 +44,9 @@ down:
 
 load-test:          ## Locust against a running API; fails if p95 > 500 ms or errors > 0.5%
 	locust -f tests/load/locustfile.py --host http://127.0.0.1:$(API_PORT) --headless -u 20 -r 5 -t 1m
+
+agent-evals:        ## agent golden set with the real LLM from .env + LLM judge (stub: --mode stub, as in CI)
+	$(PY) scripts/run_agent_evals.py --mode live --judge
 
 evidence:           ## MLflow runs -> docs/submission/mlflow_runs.csv
 	$(PY) scripts/export_runs.py

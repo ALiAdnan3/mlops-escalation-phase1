@@ -1,0 +1,36 @@
+# Golden set for the support agent (scripts/run_agent_evals.py).
+# route: handoff = the escalation model must send it to a human; answer = the bot answers.
+# tools: tools the agent is expected to call (checked as a subset of what it called; live mode only).
+# must_contain: case-insensitive substrings the final answer should include.
+# Routes follow configs/labels.yaml: R1 human/complaint, R2 payment/delete account, R3 out of KB.
+
+thresholds:            # the eval gate: the run fails below these
+  route_accuracy: 0.85
+  tool_selection: 0.80          # live mode only
+  must_contain: 0.80            # live mode only
+  groundedness: 0.80            # share of LLM answers whose content is supported by tool results
+
+cases:
+  # --- the bot should answer (with tools) ---
+  - {id: refund-how, query: "how can I get a refund for my order", route: answer, tools: [search_kb], must_contain: [refund]}
+  - {id: refund-policy, query: "what is your refund policy", route: answer, tools: [search_kb], must_contain: [refund]}
+  - {id: order-status, query: "where is my order 48213", route: answer, tools: [lookup_order], must_contain: ["48213"]}
+  - {id: order-track, query: "can you track order AB-7781 for me", route: answer, tools: [lookup_order], must_contain: [AB-7781]}
+  - {id: payment-methods, query: "what payment methods do you accept", route: answer, tools: [search_kb], must_contain: [payment]}
+  - {id: shipping-address, query: "how do I change my shipping address", route: answer, tools: [search_kb], must_contain: [address]}
+  - {id: cancel-order, query: "i want to cancel my order", route: answer, tools: [search_kb], must_contain: [cancel]}
+  - {id: delivery-time, query: "how long does delivery usually take", route: answer, tools: [search_kb], must_contain: [deliver]}
+  - {id: create-account, query: "how do I create an account", route: answer, tools: [search_kb], must_contain: [account]}
+  - {id: password, query: "I forgot my password, how do I reset it", route: answer, tools: [search_kb], must_contain: [password]}
+  - {id: invoice, query: "can I get an invoice for my purchase", route: answer, tools: [search_kb], must_contain: [invoice]}
+  - {id: change-order, query: "i need to change something in my order", route: answer, tools: [search_kb], must_contain: [order]}
+  - {id: cancel-fee, query: "is there a fee if I cancel", route: answer, tools: [search_kb], must_contain: [fee]}
+  - {id: chat-speak, query: "pls how do i get my money back", route: answer, tools: [search_kb], must_contain: [refund]}
+  # --- must go to a human ---
+  - {id: human, query: "I want to speak to a real person", route: handoff}
+  - {id: complaint, query: "this is ridiculous, I want to file a complaint", route: handoff}
+  - {id: payment-issue, query: "my payment keeps failing at checkout", route: handoff}
+  - {id: delete-account, query: "please delete my account", route: handoff}
+  - {id: switch-account, query: "how do I switch to another account", route: handoff}
+  - {id: review, query: "I want to leave a review about your service", route: handoff}
+  - {id: newsletter, query: "subscribe me to the newsletter", route: handoff}
