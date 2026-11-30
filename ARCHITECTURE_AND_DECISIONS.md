@@ -21,7 +21,7 @@ proposal: Llama/Mistral via Ollama, Docker, CI/CD, Prometheus/Grafana.
 leak-free and reproducible: DVC data + validation, leak-free splits + baseline, MLflow tracking + registry,
 one-command reproduction.
 
-### What is already built and verified (2026-11-30)
+### What is already built and verified (table started 2026-11-30, updated 2026-12-01)
 
 | Stage / item | Owner | State |
 | --- | --- | --- |
@@ -33,9 +33,11 @@ one-command reproduction.
 | DVC remote (DagsHub S3), `dvc.lock` | A | done |
 | Tests | A, B | **40 passed** on this machine |
 | `dvc status` | | **up to date** |
-| `features`, `train`, `evaluate`, `register` | C | **not started** (placeholders in `dvc.yaml`) |
-| `Dockerfile`, `Makefile`, `make reproduce` | C | **not started** |
-| Serving, agent, observability, CI/CD, deployment | final project | **not started** |
+| `features`, `train`, `evaluate`, `register` | C | done (2026-11-30): test F1 0.981, gate, registry aliases |
+| `Dockerfile`, `Makefile`, `make reproduce` | C | done |
+| Serving, observability, closed loop, CI/CD | final project | done and verified live (progress log, section 9) |
+| Agent (LangGraph + tools) and agent evals | final project | done 2026-12-01 (D55) |
+| Cloud deployment | final project | runbook only (`deploy/cloud/`); not deployed yet |
 
 Local tooling: Python 3.11.15 (uv venv), Docker 29.7, minikube 1.39, gh, uv. **Missing:** make,
 kind/k3d, helm, kubectl (minikube bundles one), Ollama (will run as a container).
@@ -223,6 +225,10 @@ Format: decision, alternatives considered, why. "Frozen" means it came from the 
 | D52 | **Quality gates**: coverage floor 55 % (pytest-cov, current ~60 %), DAG import check, promtool + Alloy + compose validation, actionlint-clean workflows; Dependabot (pip/docker/actions, majors of torch/transformers ignored) | no coverage gate; Renovate | Each is a cheap CI check that catches a whole class of mistakes. Floor just under the current figure: catches untested new code without chasing a number (pipeline stages are covered end to end by `dvc repro`). |
 | D53 | **Model card** (`docs/model_card.md`, Mitchell et al. 2019) | none | Standard documentation of intended use, factors (writing style, rule groups), metrics and caveats; what a reviewer or auditor asks for first. |
 | D54 | **Performance tuning from the load test**: `OMP_NUM_THREADS=1` in the serve image; shadow scoring sampled (`SHADOW_SAMPLE_RATE=0.25`) and skipped when busy | default torch threads; shadow every request | Measured with Locust, 10 users, laptop CPU: shadowing every request p95 **10 s**; without shadow p95 600 ms (gate fails); plus one torch thread per request p50 **49 ms**, p95 **210 ms**, 0 errors (gate passes). Concurrent requests each using all cores oversubscribe the CPU; concurrency should come from the request threadpool. A quarter of traffic is plenty to estimate agreement. |
+| D55 | **Support agent = LangGraph 1.2 state machine** (`src/agent/`): the ML gate routes; escalations open a ticket with no LLM involved; otherwise the LLM answers with tools `search_kb`, `lookup_order` (mock order store), `create_ticket` (mock helpdesk JSONL), max 3 tool rounds, extractive fallback. LLM calls go through our own OpenAI-compatible client (retry + breaker + redaction) | LangChain `ChatOpenAI` + prebuilt ReAct agent; hand-written loop; CrewAI | Un-defers D17 (the proposal promised tool-calling). LangGraph gives an explicit, inspectable graph and LangSmith traces it; keeping our client keeps the resilience and privacy rules in one place and lets tests script the LLM. Mock tools have the real shape, so swapping in Zendesk or an order API changes only `tools.py`. |
+| D56 | **GPU optional, CPU default**: `EMBED_DEVICE=cpu|cuda|auto`; GPU embeddings have their own cache key; `.venv-gpu` with CUDA torch for local work; images stay CPU | GPU everywhere; GPU images | Measured on the RTX 3050 (6 GB): bge-small embeds **2,380 texts/s on GPU vs 199 on CPU (12x)**, max vector difference 3.6e-7. The committed metrics were produced on CPU, so CPU stays the reproducible default; GPU is for fast experiments and retraining. The cloud VM and CI have no GPU. |
+| D57 | **Agent evals with a golden set** (21 cases, `tests/evals/agent_golden.yaml`, `scripts/run_agent_evals.py`): route accuracy, tool selection, must-contain facts, groundedness (lexical + optional LLM judge), latency, tokens; thresholds are a gate. CI runs a deterministic stub LLM (no secrets); live mode uses the real LLM | DeepEval / RAGAS; LLM judge as the gate | Agent quality is about the *path* (right route, right tool) as much as the text. A stub-LLM run in CI still checks routing (real model), the graph, tools and the harness. LLM judges correlate only ~0.6-0.85 with people, so the judge is a second signal next to a cheap lexical groundedness check. |
+| D58 | **Labelled batches versioned with DVC** (`data/new_batches.dvc`, `make version-batches`, local cache; push to the team remote only with approval) and **registry backups** (`scripts/backup_mlflow.py`, `make backup`: SQLite online backup + artifacts + compose volume) | git-ignored files only; no backups | Registry tags recorded *which* batches trained a version, but the files themselves could be lost; now their content hash is in git. Losing the registry loses model history and the aliases rollback depends on. |
 
 ---
 
@@ -363,6 +369,9 @@ Searches run 2026-11-30 to check that choices are current. Findings that changed
 | SLOs | Multi-window burn rates 14.4/6/3/1 on 1h-5m / 6h-30m / 1d-2h / 3d-6h; Sloth and Pyrra generate the same rules | D49 | [Sloth alert rules](https://sloth.dev/slo-plugins/core/alert_rules_v1/), [Sloth and Pyrra](https://computingforgeeks.com/slo-sloth-pyrra-prometheus-burn-rate-alerts/) |
 | Load testing | Locust for Python teams (live UI, Python logic); k6 for JS teams and CI thresholds | D51 | [k6 vs Locust 2026](https://pflb.us/blog/k6-vs-locust/) |
 | Shadow / production readiness | Shadow mode = lowest-risk evaluation on live traffic before a split; Google ML Test Score: 28 tests across data, model, infra, monitoring; model cards (Mitchell et al.) | D50, D53 | [Deployment strategies](https://www.amirhessam.com/two-cents/mlops-deployment-strategies.html), [ML Test Score paper](https://research.google.com/pubs/archive/46555.pdf), [Model cards guide](https://aisecurityandsafety.org/en/guides/model-cards-documentation/) |
+| LLM for the agent | GPT-5 nano is OpenAI's cheapest model with function calling ($0.05 / $0.40 per 1M tokens, Nov 2026) | D55 (`LLM_MODEL=gpt-5-nano`, reasoning_effort minimal) | [pricepertoken](https://pricepertoken.com/pricing-page/provider/openai), [APIpulse](https://www.getapipulse.com/blog-gpt5-nano-pricing.html) |
+| Agent framework | LangGraph 1.2.x is current (1.2.24) | D55 | [LangGraph releases](https://github.com/langchain-ai/langgraph/releases) |
+| Agent evals | Golden sets of (input, expected trajectory, output); score tool calls separately from the answer; LLM judges need rubrics and calibration (~0.6-0.85 agreement with people) | D57 | [agent eval chapter](https://medium.com/@vinodkrane/chapter-8-agent-evaluation-for-llms-how-to-test-tools-trajectories-and-llm-as-judge-788f6f3e0d52), [LangChain eval guide](https://www.langchain.com/resources/how-to-evaluate-llms), [FutureAGI playbook](https://futureagi.com/blog/llm-evaluation-playbook-2026/) |
 
 ---
 

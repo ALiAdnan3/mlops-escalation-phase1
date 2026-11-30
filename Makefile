@@ -2,7 +2,7 @@
 # (they are plain shell lines) from Git Bash or PowerShell.
 PY ?= python
 
-.PHONY: install install-dev lint test reproduce reproduce-check serve up up-llm up-airflow down load-test agent-evals evidence lock
+.PHONY: install install-dev lint test reproduce reproduce-check serve up up-llm up-airflow down load-test agent-evals backup version-batches evidence lock
 API_PORT ?= 8000
 
 install:            ## exact versions used for the registered run
@@ -47,6 +47,13 @@ load-test:          ## Locust against a running API; fails if p95 > 500 ms or er
 
 agent-evals:        ## agent golden set with the real LLM from .env + LLM judge (stub: --mode stub, as in CI)
 	$(PY) scripts/run_agent_evals.py --mode live --judge
+
+backup:             ## MLflow store + registry (local and compose volume) -> backups/
+	$(PY) scripts/backup_mlflow.py
+
+version-batches:    ## snapshot data/new_batches with DVC (local cache; `dvc push` only with team approval)
+	dvc add data/new_batches
+	git add data/new_batches.dvc data/.gitignore
 
 evidence:           ## MLflow runs -> docs/submission/mlflow_runs.csv
 	$(PY) scripts/export_runs.py

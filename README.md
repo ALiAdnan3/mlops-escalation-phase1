@@ -175,7 +175,7 @@ Evidence: `make evidence` exports every MLflow run to `docs/submission/mlflow_ru
 | Endpoint | What it does |
 | --- | --- |
 | `POST /v1/escalation` | decision, probability vs threshold, top-3 KB answers, retrieval features, **word-level explanation** |
-| `POST /v1/chat` | full turn: hands off to a human with a ticket id, or answers (LLM if enabled, else the best KB answer) |
+| `POST /v1/chat` | the support agent: hands off to a human with a ticket, or answers with the LLM and tools (`tool_calls` in the response), else the best KB answer |
 | `GET /v1/model` | live model version, threshold, embedder |
 | `GET /healthz`, `/readyz`, `/metrics` | liveness, readiness (model loaded), Prometheus |
 
@@ -206,6 +206,26 @@ Load test with an SLO gate: `pip install -r requirements-dev.txt` then `make loa
 (Locust; fails if p95 > 500 ms or errors > 0.5 %). Measured at 10 users on a laptop: p50 49 ms, p95 210 ms,
 0 errors, after pinning torch to one thread per request and sampling shadow traffic (decision D54; before:
 p95 600 ms, and 10 s with every request shadowed). Model documentation: [docs/model_card.md](docs/model_card.md).
+
+### Support agent (`src/agent/`)
+
+A LangGraph state machine: the escalation model routes; an escalation opens a ticket (mock helpdesk,
+`logs/tickets.jsonl`) with no LLM involved; otherwise the LLM (OpenAI `gpt-5-nano` by default via `.env`,
+or Ollama / any OpenAI-compatible endpoint) answers using tools: `search_kb`, `lookup_order` (mock order
+store) and `create_ticket`. At most 3 tool rounds; if the LLM is off, failing or its circuit is open, the
+best KB answer is returned. Metrics: `support_tool_calls_total`, `support_llm_tokens_total`.
+
+**Agent evals** (`tests/evals/agent_golden.yaml`, 21 cases): `python scripts/run_agent_evals.py --mode stub`
+(CI, no key) or `make agent-evals` (real LLM + LLM judge). Route accuracy, tool selection, required facts,
+groundedness, latency and tokens, with thresholds as a gate. Report: `reports/agent_evals.md`.
+
+**GPU** (optional): `EMBED_DEVICE=cuda` with the CUDA venv (`uv venv .venv-gpu` then
+`uv pip install --python .venv-gpu/Scripts/python.exe --torch-backend auto -r requirements.txt`). Embedding
+is 12x faster on the RTX 3050 (`scripts/benchmark_embeddings.py`); CPU stays the default so the committed
+metrics reproduce exactly.
+
+**Data and registry safety:** `make version-batches` snapshots the labelled drift batches with DVC;
+`make backup` copies the MLflow store and registry (local + compose volume) to `backups/`.
 
 ## Observability
 

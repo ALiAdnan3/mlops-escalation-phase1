@@ -1,0 +1,6 @@
+outs:
+- md5: 73ed36e1a803bccbcc96a5cd397f3978.dir
+  size: 298294
+  nfiles: 5
+  hash: md5
+  path: new_batches

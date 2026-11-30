@@ -13,6 +13,7 @@ why the embedding is part of the feature vector.
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +39,10 @@ class Embedder:
     The cache matters for the sweep: two embedders x ~28k texts would otherwise be re-encoded for every
     classifier config. `local_dir` points at a saved copy of the model (inside a model artifact), so
     serving never needs the Hugging Face Hub.
+
+    Device: EMBED_DEVICE=cpu (default) | cuda | auto. CPU is the default because the committed metrics
+    were produced on CPU and GPU kernels give slightly different floats; GPU is for fast experiments
+    and retraining (decision D56). GPU embeddings get their own cache key, so they never mix with CPU ones.
     """
 
     def __init__(self, spec: EmbeddingSpec, cache_dir: str | Path | None = None, batch_size: int = 128,
@@ -46,6 +51,7 @@ class Embedder:
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.batch_size = batch_size
         self.local_dir = local_dir
+        self.device = resolve_device()
         self._model = None
 
     @property
@@ -54,9 +60,9 @@ class Embedder:
             from sentence_transformers import SentenceTransformer
 
             if self.local_dir:
-                self._model = SentenceTransformer(str(self.local_dir), device="cpu")
+                self._model = SentenceTransformer(str(self.local_dir), device=self.device)
             else:
-                self._model = SentenceTransformer(self.spec.name, revision=self.spec.revision, device="cpu")
+                self._model = SentenceTransformer(self.spec.name, revision=self.spec.revision, device=self.device)
         return self._model
 
     def encode(self, texts: list[str], is_query: bool) -> np.ndarray:
@@ -79,7 +85,21 @@ class Embedder:
             return None
         h = hashlib.sha256("\x1f".join(texts).encode("utf-8")).hexdigest()[:16]
         model_key = f"{self.spec.name.replace('/', '__')}@{self.spec.revision[:10]}"
+        if self.device != "cpu":                 # CPU keeps the original key, so existing caches stay valid
+            model_key += f"-{self.device}"
         return self.cache_dir / model_key / f"{h}.npy"
+
+
+def resolve_device() -> str:
+    want = os.environ.get("EMBED_DEVICE", "cpu").lower()
+    if want == "cpu":
+        return "cpu"
+    import torch
+    if torch.cuda.is_available():
+        return "cuda"
+    if want == "cuda":
+        raise RuntimeError("EMBED_DEVICE=cuda but no CUDA device/torch build is available")
+    return "cpu"                                  # auto without a GPU
 
 
 def similarity(query_emb: np.ndarray, kb_emb: np.ndarray) -> np.ndarray:
