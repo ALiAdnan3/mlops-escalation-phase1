@@ -35,5 +35,12 @@ prometheus-fastapi-instrumentator==8.1.0
 httpx==0.29.0       # LLM calls (OpenAI-compatible) and FastAPI TestClient
 langsmith==0.16.3   # optional tracing; no-op without LANGSMITH_API_KEY
 evidently==0.7.23   # drift reports
+slowapi==0.1.10     # rate limiting (limits library underneath)
+tenacity==9.2.1     # retries with exponential backoff + jitter
+opentelemetry-sdk==1.45.2                       # tracing (no-op without OTEL_EXPORTER_OTLP_ENDPOINT)
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-instrumentation-fastapi==0.66b2
+opentelemetry-instrumentation-httpx==0.66b2
 # --- dev ---
 ruff==0.17.6
+pytest-cov==7.1.0   # coverage gate in CI

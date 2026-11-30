@@ -50,7 +50,9 @@ def should_retrain(status: dict, trigger: str) -> tuple[bool, str]:
     return True, f"{trigger}: new batches {status['unseen_batches']}"
 
 
-default_args = {"retries": 1, "retry_delay": timedelta(minutes=1), "owner": "mlops"}
+# Airflow's own retry policy: 30 s, then ~60 s, ... capped at 5 min (exponential backoff with jitter)
+default_args = {"retries": 2, "retry_delay": timedelta(seconds=30), "retry_exponential_backoff": True,
+                "max_retry_delay": timedelta(minutes=5), "owner": "mlops"}
 
 
 @dag(

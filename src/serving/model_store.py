@@ -12,6 +12,7 @@ import logging
 import threading
 from pathlib import Path
 
+from src.common.resilience import retrying
 from src.serving.telemetry import set_model_info
 from src.training.model import EscalationModel
 
@@ -35,8 +36,9 @@ def find_model_dir(root: Path) -> Path:
 
 
 class ModelStore:
-    def __init__(self, model_dir: str, model_uri: str | None):
+    def __init__(self, model_dir: str | None, model_uri: str | None, publish_info: bool = True):
         self.model_dir, self.model_uri = model_dir, model_uri
+        self.publish_info = publish_info     # False for the shadow store: don't overwrite support_model_info
         # (model, info) swapped as one tuple so a request never pairs a new model with old version info
         self._current: tuple[EscalationModel | None, dict] = (None, {})
         self._lock = threading.Lock()        # one load at a time; reads don't need it
@@ -58,6 +60,8 @@ class ModelStore:
                 self.refresh()
                 return
             except Exception:
+                if self.model_dir is None:
+                    raise
                 log.exception("registry load failed; falling back to MODEL_DIR %s", self.model_dir)
         self._swap(EscalationModel.load(self.model_dir), {"source": "local", "registry_version": None})
 
@@ -72,15 +76,26 @@ class ModelStore:
             mv = mlflow.MlflowClient().get_model_version_by_alias(name, alias)
             if self.info.get("registry_version") == mv.version:
                 return False
-            local = mlflow.artifacts.download_artifacts(artifact_uri=f"models:/{name}/{mv.version}")
+            local = _download(f"models:/{name}/{mv.version}")
             model = EscalationModel.load(find_model_dir(Path(local)))
             self._swap(model, {"source": self.model_uri, "registry_version": mv.version, "alias": alias})
             return True
+
+    def clear(self) -> None:
+        self._current = (None, {})
 
     def _swap(self, model: EscalationModel, extra: dict) -> None:
         info = {**model.version_info, **extra}
         if extra.get("registry_version"):
             info["model_version"] = f"v{extra['registry_version']}"
         self._current = (model, info)                # one reference assignment: readers see old or new
-        set_model_info(info)
+        if self.publish_info:
+            set_model_info(info)
         log.info("model loaded", extra={"model_version": info.get("model_version")})
+
+
+@retrying(attempts=3, base=1.0, cap=8.0, when=lambda e: not isinstance(e, (ValueError, FileNotFoundError)))
+def _download(uri: str) -> str:
+    """Model artifacts come over the network (MLflow server / S3): retry blips with backoff."""
+    import mlflow
+    return mlflow.artifacts.download_artifacts(artifact_uri=uri)

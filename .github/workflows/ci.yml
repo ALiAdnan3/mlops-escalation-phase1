@@ -33,6 +33,26 @@ jobs:
       - run: pip install ruff
       - run: ruff check .
 
+  observability-config:
+    # alert/SLO rules are code too: syntax-check them and run their unit tests (promtool), plus the
+    # Alloy pipeline and the compose files, in the same image versions compose runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Prometheus config, rules and rule tests
+        run: |
+          P="docker run --rm -v $PWD/deploy/compose/prometheus:/p -w /p --entrypoint promtool prom/prometheus:v3.9.1"
+          $P check config prometheus.yml
+          $P check rules alerts.yml slo.yml
+          $P test rules alerts_test.yml slo_test.yml
+      - name: Alloy pipeline
+        run: docker run --rm -v "$PWD/deploy/compose/alloy:/cfg:ro" grafana/alloy:v1.12.0 fmt /cfg/config.alloy > /dev/null
+      - name: Compose files
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml -f deploy/airflow/docker-compose.airflow.yml config -q
+
   airflow-dags:
     # import every DAG in the same image compose runs; a broken DAG would otherwise only show up in the UI
     runs-on: ubuntu-latest
@@ -60,7 +80,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.lock
       - run: pip install -r requirements.lock
-      - run: pytest -q
+      - run: pytest -q --cov=src --cov-report=term --cov-report=xml   # fail_under in pyproject.toml
 
   pipeline:
     needs: test

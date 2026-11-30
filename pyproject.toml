@@ -17,3 +17,13 @@ select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["src"]
+
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+# Pipeline stages (ingest, kb, baseline, train...) are exercised end to end by `dvc repro` in CI rather than by
+# unit tests, so the unit-test floor is set just under the current 60%: it catches untested new code.
+fail_under = 55
+skip_covered = true
+show_missing = true

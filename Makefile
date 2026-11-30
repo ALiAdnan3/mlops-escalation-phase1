@@ -2,16 +2,20 @@
 # (they are plain shell lines) from Git Bash or PowerShell.
 PY ?= python
 
-.PHONY: install lint test reproduce reproduce-check serve up up-llm up-airflow down evidence lock
+.PHONY: install install-dev lint test reproduce reproduce-check serve up up-llm up-airflow down load-test evidence lock
+API_PORT ?= 8000
 
 install:            ## exact versions used for the registered run
 	$(PY) -m pip install -r requirements.lock
 
+install-dev:        ## plus developer tools (Locust)
+	$(PY) -m pip install -r requirements.lock -r requirements-dev.txt
+
 lint:
 	ruff check .
 
-test:
-	$(PY) -m pytest -q
+test:               ## unit tests with a coverage report (CI fails below the threshold in pyproject.toml)
+	$(PY) -m pytest -q --cov=src --cov-report=term-missing:skip-covered
 
 # Rebuild every stage from the pinned Hugging Face revision. No DagsHub credentials -> MLflow logs to
 # local sqlite:///mlflow.db, so graders need no account.
@@ -37,6 +41,9 @@ up-airflow:         ## same, plus Airflow orchestrating retraining (UI on http:/
 
 down:
 	docker compose -f docker-compose.yml -f deploy/airflow/docker-compose.airflow.yml --profile llm down
+
+load-test:          ## Locust against a running API; fails if p95 > 500 ms or errors > 0.5%
+	locust -f tests/load/locustfile.py --host http://127.0.0.1:$(API_PORT) --headless -u 20 -r 5 -t 1m
 
 evidence:           ## MLflow runs -> docs/submission/mlflow_runs.csv
 	$(PY) scripts/export_runs.py

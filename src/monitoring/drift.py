@@ -88,5 +88,8 @@ def push_metrics(gateway: str, result: dict, model_version: str) -> None:
     Gauge("support_drift_last_run_timestamp_seconds", "When the drift job last ran", registry=reg).set(result["ts"])
     Gauge("support_drift_model_info", "Model version the drift job compared against", ["model_version"],
           registry=reg).labels(model_version).set(1)
-    # one group per job: each push replaces the previous one, so a stale "detected" can't linger after a swap
-    push_to_gateway(gateway, job="drift_monitor", registry=reg)
+    # one group per job: each push replaces the previous one, so a stale "detected" can't linger after a swap.
+    # push_to_gateway raises URLError/OSError on network trouble: retry those with backoff.
+    from src.common.resilience import retrying
+    retrying(attempts=3, base=1.0, cap=5.0, when=lambda e: isinstance(e, OSError))(push_to_gateway)(
+        gateway, job="drift_monitor", registry=reg)

@@ -1,0 +1,123 @@
+# Service level objectives for the online API, with multi-window, multi-burn-rate alerts
+# (Google SRE Workbook, "Alerting on SLOs"; the same rules Sloth/Pyrra would generate).
+#
+#   availability  99.5% of /v1 requests do not fail with 5xx        error budget 0.5% over 30 days
+#   latency       99%   of /v1 requests finish within 500 ms         error budget 1%
+#
+# Burn rate = how fast the budget is being spent (1 = exactly used up in 30 days). An alert needs a
+# LONG window (is it significant?) AND a SHORT window (is it still happening?), so it fires fast on a
+# real outage, ignores a one-minute blip, and resolves soon after the problem stops.
+#   page:   14.4x over 1h and 5m   (2% of the monthly budget in an hour)
+#           6x    over 6h and 30m  (5% in six hours)
+#   ticket: 3x    over 1d and 2h,  1x over 3d and 6h
+# Requests shed with 503 by the load shedder never reach the instrumented app, so they are counted
+# by support_requests_rejected_total instead (alert RequestsBeingShed in this file).
+
+groups:
+  - name: slo-recording
+    interval: 30s
+    rules:
+      # availability SLI: share of /v1 requests that failed with 5xx, per window
+      - record: slo:api_errors:ratio_rate5m
+        expr: |
+          sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[5m]))
+            / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[5m])), 1e-9)
+      - record: slo:api_errors:ratio_rate30m
+        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[30m])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[30m])), 1e-9)
+      - record: slo:api_errors:ratio_rate1h
+        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[1h])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[1h])), 1e-9)
+      - record: slo:api_errors:ratio_rate2h
+        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[2h])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[2h])), 1e-9)
+      - record: slo:api_errors:ratio_rate6h
+        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[6h])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[6h])), 1e-9)
+      - record: slo:api_errors:ratio_rate1d
+        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[1d])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[1d])), 1e-9)
+      - record: slo:api_errors:ratio_rate3d
+        expr: sum(rate(http_requests_total{handler=~"/v1/.*", status="5xx"}[3d])) / clamp_min(sum(rate(http_requests_total{handler=~"/v1/.*"}[3d])), 1e-9)
+
+      # latency SLI: share of /v1 requests slower than 500 ms (le="0.5" is a histogram bucket edge)
+      - record: slo:api_slow:ratio_rate5m
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{handler=~"/v1/.*", le="0.5"}[5m])) / clamp_min(sum(rate(http_request_duration_seconds_count{handler=~"/v1/.*"}[5m])), 1e-9)
+      - record: slo:api_slow:ratio_rate30m
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{handler=~"/v1/.*", le="0.5"}[30m])) / clamp_min(sum(rate(http_request_duration_seconds_count{handler=~"/v1/.*"}[30m])), 1e-9)
+      - record: slo:api_slow:ratio_rate1h
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{handler=~"/v1/.*", le="0.5"}[1h])) / clamp_min(sum(rate(http_request_duration_seconds_count{handler=~"/v1/.*"}[1h])), 1e-9)
+      - record: slo:api_slow:ratio_rate6h
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{handler=~"/v1/.*", le="0.5"}[6h])) / clamp_min(sum(rate(http_request_duration_seconds_count{handler=~"/v1/.*"}[6h])), 1e-9)
+
+      # remaining availability budget over 30 days (1 = untouched, 0 = spent), for the dashboard
+      - record: slo:api_availability:error_budget_remaining
+        expr: 1 - (sum(increase(http_requests_total{handler=~"/v1/.*", status="5xx"}[30d])) / clamp_min(sum(increase(http_requests_total{handler=~"/v1/.*"}[30d])), 1)) / 0.005
+
+  - name: slo-alerts
+    rules:
+      - alert: ApiAvailabilityBudgetBurnFast
+        expr: |
+          (slo:api_errors:ratio_rate1h > 14.4 * 0.005 and slo:api_errors:ratio_rate5m > 14.4 * 0.005)
+          or
+          (slo:api_errors:ratio_rate6h > 6 * 0.005 and slo:api_errors:ratio_rate30m > 6 * 0.005)
+        for: 2m
+        labels:
+          severity: page
+          slo: availability
+        annotations:
+          summary: "API error budget burning fast"
+          description: "5xx ratio {{ $value | humanizePercentage }}: at this rate the 30-day budget (0.5%) is gone within days."
+
+      - alert: ApiAvailabilityBudgetBurnSlow
+        expr: |
+          (slo:api_errors:ratio_rate1d > 3 * 0.005 and slo:api_errors:ratio_rate2h > 3 * 0.005)
+          or
+          (slo:api_errors:ratio_rate3d > 1 * 0.005 and slo:api_errors:ratio_rate6h > 1 * 0.005)
+        for: 15m
+        labels:
+          severity: ticket
+          slo: availability
+        annotations:
+          summary: "API error budget burning steadily"
+          description: "5xx ratio {{ $value | humanizePercentage }} over days: not urgent, but the month's budget won't last."
+
+      - alert: ApiLatencyBudgetBurnFast
+        expr: |
+          (slo:api_slow:ratio_rate1h > 14.4 * 0.01 and slo:api_slow:ratio_rate5m > 14.4 * 0.01)
+          or
+          (slo:api_slow:ratio_rate6h > 6 * 0.01 and slo:api_slow:ratio_rate30m > 6 * 0.01)
+        for: 2m
+        labels:
+          severity: page
+          slo: latency
+        annotations:
+          summary: "Too many /v1 requests slower than 500 ms"
+          description: "{{ $value | humanizePercentage }} of requests are slower than 500 ms (budget 1%)."
+
+  - name: resilience
+    rules:
+      - alert: LlmCircuitOpen
+        expr: support_llm_circuit_state == 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM circuit breaker open"
+          description: "The LLM keeps failing; chat answers are extractive until it recovers."
+
+      - alert: RequestsBeingShed
+        expr: sum(rate(support_requests_rejected_total{reason="overloaded"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API is shedding load (503)"
+          description: "{{ $value | humanize }} req/s refused because MAX_INFLIGHT was reached. Scale out or raise the cap."
+
+      - alert: ShadowDisagreementHigh
+        expr: |
+          sum(increase(support_shadow_predictions_total{agreement="disagree"}[1h]))
+            / sum(increase(support_shadow_predictions_total[1h])) > 0.10
+          and on() sum(increase(support_shadow_predictions_total[1h])) >= 50
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Shadow model disagrees with the champion on >10% of live traffic"
+          description: "Disagreement {{ $value | humanizePercentage }}. Inspect before promoting the challenger."

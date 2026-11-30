@@ -1,0 +1,3 @@
+# Developer-only tools, kept out of the images and requirements.lock.
+-r requirements.txt
+locust==2.47.0      # load tests: make load-test (tests/load/locustfile.py)

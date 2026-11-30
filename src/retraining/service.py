@@ -32,6 +32,8 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, ge
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src.common.logs import configure_logging
+from src.common.resilience import retrying
+from src.common.tracing import setup_tracing
 from src.monitoring import drift
 from src.registry import promote
 from src.retraining.retrain import fetch_version, gate, retrain
@@ -182,25 +184,36 @@ class Worker:
 
     def trigger_airflow(self, conf: dict) -> str:
         """Start a DAG run through the Airflow 3 REST API (JWT from /auth/token). Returns the run id."""
-        base = self.s.airflow_url.rstrip("/")
-        with httpx.Client(timeout=15) as c:
-            tok = c.post(f"{base}/auth/token", json={"username": self.s.airflow_username,
-                                                     "password": self.s.airflow_password})
-            tok.raise_for_status()
-            run = c.post(f"{base}/api/v2/dags/{self.s.airflow_dag_id}/dagRuns",
-                         headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
-                         json={"logical_date": None, "conf": conf})
-            run.raise_for_status()
-        return run.json()["dag_run_id"]
+        return _post_dag_run(self.s, conf)
 
     def notify_api(self) -> None:
         """Ask the API to pick up the new alias now (its poller would within RELOAD_INTERVAL_S anyway)."""
         if not self.s.admin_token:
             return
         try:
-            httpx.post(f"{self.s.api_url}/admin/reload", headers={"X-Admin-Token": self.s.admin_token}, timeout=120)
+            _reload_api(self.s.api_url, self.s.admin_token)
         except Exception as e:
             log.warning("api reload request failed (%s); the API poller will catch up", e)
+
+
+# outgoing calls: transient failures (connection, timeout, 429/5xx) are retried with backoff + jitter
+@retrying(attempts=4, base=1.0, cap=10.0)
+def _reload_api(api_url: str, token: str) -> None:
+    httpx.post(f"{api_url}/admin/reload", headers={"X-Admin-Token": token}, timeout=120).raise_for_status()
+
+
+@retrying(attempts=4, base=1.0, cap=10.0)
+def _post_dag_run(s: WorkerSettings, conf: dict) -> str:
+    """Start a DAG run through the Airflow 3 REST API (JWT from /auth/token). Returns the run id."""
+    base = s.airflow_url.rstrip("/")
+    with httpx.Client(timeout=15) as c:
+        tok = c.post(f"{base}/auth/token", json={"username": s.airflow_username, "password": s.airflow_password})
+        tok.raise_for_status()
+        run = c.post(f"{base}/api/v2/dags/{s.airflow_dag_id}/dagRuns",
+                     headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
+                     json={"logical_date": None, "conf": conf})
+        run.raise_for_status()
+    return run.json()["dag_run_id"]
 
 
 settings = WorkerSettings()
@@ -215,6 +228,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Escalation trainer", version="1.0.0", lifespan=lifespan)
+setup_tracing("escalation-trainer", app)      # no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set
 
 
 def require_admin(token: str | None) -> None:

@@ -24,10 +24,34 @@ class Settings(BaseSettings):
     llm_api_key: str = "ollama"             # Ollama ignores it; hosted providers need a real key
     llm_timeout_s: float = 20.0
 
+    llm_retries: int = 2                    # attempts per call, transient errors only (timeout, 429, 5xx)
+    llm_breaker_failures: int = 3           # consecutive failures that open the circuit
+    llm_breaker_reset_s: float = 30.0       # how long it stays open before one trial call
+
+    # Shadow deployment: also score every request with this alias, off the response path, and compare
+    shadow_model_uri: str | None = None     # e.g. models:/escalation-model@challenger
+
+    # Protection (see protection.py)
+    rate_limit_enabled: bool = True
+    rate_limit: str = "60/minute"           # per client on each /v1 route; "limits" syntax, e.g. "10/second"
+    rate_limit_storage_uri: str = "memory://"   # redis://redis:6379 to share limits across replicas
+    api_keys: str = ""                      # comma-separated; empty = open (demo). Clients send X-API-Key
+    max_inflight: int = 32                  # concurrent /v1 requests before shedding load with 503
+    max_body_bytes: int = 16_384
+    cors_origins: str = ""                  # comma-separated origins allowed to call the API from a browser
+
     log_level: str = "INFO"
     log_raw_queries: bool = False           # support queries contain PII; off unless debugging
     prediction_log_path: str = "logs/predictions.jsonl"
     max_query_chars: int = 500              # same bound as the validation gate
+
+    @property
+    def api_key_list(self) -> list[str]:
+        return [k.strip() for k in self.api_keys.split(",") if k.strip()]
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
 @lru_cache

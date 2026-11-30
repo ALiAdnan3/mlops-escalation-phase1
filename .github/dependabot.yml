@@ -1,0 +1,30 @@
+# Weekly pull requests for outdated or vulnerable dependencies. Each PR runs the full CI, including the
+# model gate, so an upgrade that changes model quality is caught like any other change.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      observability:                     # these move together; one PR instead of six
+        patterns: ["opentelemetry-*", "prometheus-*"]
+      ml-stack:
+        patterns: ["torch", "transformers", "sentence-transformers", "scikit-learn", "numpy", "scipy"]
+    ignore:
+      # torch/transformers majors change embeddings; upgrade them deliberately (retrain + gate), not weekly
+      - dependency-name: "torch"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "transformers"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

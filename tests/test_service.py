@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sklearn.linear_model import LogisticRegression
 
+from src.serving import llm
 from src.serving import main as service
 from src.serving.model_store import ModelStore, parse_alias_uri
 from src.serving.settings import get_settings
@@ -36,6 +37,8 @@ def client(monkeypatch, tmp_path):
     monkeypatch.delenv("MODEL_URI", raising=False)
     monkeypatch.delenv("ADMIN_TOKEN", raising=False)
     get_settings.cache_clear()
+    service.limiter.reset()                  # rate-limit counters are per process; start each test clean
+    llm.breaker.record_success()             # and with a closed LLM circuit
     monkeypatch.setattr(ModelStore, "load", lambda self: self._swap(make_model(), {"source": "test"}))
     with TestClient(service.app) as c:
         yield c
@@ -116,3 +119,50 @@ def test_parse_alias_uri():
     assert parse_alias_uri("models:/escalation-model@champion") == ("escalation-model", "champion")
     with pytest.raises(ValueError):
         parse_alias_uri("models:/escalation-model/3")
+
+
+# ---------------------------------------------------------------- protection (rate limit, keys, shedding)
+def test_rate_limit_returns_429_with_retry_after(client, monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT", "3/minute")
+    get_settings.cache_clear()
+    codes = [client.post("/v1/escalation", json={"query": "refund please", "explain": False}) for _ in range(4)]
+    assert [r.status_code for r in codes] == [200, 200, 200, 429]
+    assert codes[0].headers["x-ratelimit-limit"] == "3" and "retry-after" in codes[3].headers
+
+
+def test_api_key_required_when_configured(client, monkeypatch):
+    monkeypatch.setenv("API_KEYS", "k1,k2")
+    get_settings.cache_clear()
+    body = {"query": "refund please", "explain": False}
+    assert client.post("/v1/escalation", json=body).status_code == 401
+    assert client.post("/v1/escalation", json=body, headers={"X-API-Key": "nope"}).status_code == 401
+    assert client.post("/v1/escalation", json=body, headers={"X-API-Key": "k2"}).status_code == 200
+
+
+def test_security_headers_and_ui_csp(client):
+    r = client.get("/")
+    assert r.headers["x-content-type-options"] == "nosniff" and "frame-ancestors 'none'" in r.headers[
+        "content-security-policy"]
+    assert "content-security-policy" not in client.get("/healthz").headers     # /docs needs its CDN assets
+
+
+def test_oversized_body_is_refused(client):
+    r = client.post("/v1/escalation", content=b"x" * 20_000, headers={"content-type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_overload_is_shed_with_503(client, monkeypatch):
+    monkeypatch.setattr(service._shedder, "max_inflight", 0)       # as if every slot were busy
+    r = client.post("/v1/escalation", json={"query": "refund please"})
+    assert r.status_code == 503 and r.headers["retry-after"] == "1"
+
+
+def test_shadow_model_compared_but_never_served(client, monkeypatch):
+    from src.serving import shadow as shadow_mod
+    s = shadow_mod.Shadow("models:/escalation-model@challenger")
+    s.store._swap(make_model(), {"source": "test", "registry_version": "9"})
+    monkeypatch.setattr(client.app.state, "shadow", s)
+    before = shadow_mod.SHADOW_PREDICTIONS.labels("agree")._value.get()
+    r = client.post("/v1/escalation", json={"query": "talk to a human agent", "explain": False})
+    assert r.json()["model_version"] == "test-v1"                          # champion answered
+    assert shadow_mod.SHADOW_PREDICTIONS.labels("agree")._value.get() == before + 1

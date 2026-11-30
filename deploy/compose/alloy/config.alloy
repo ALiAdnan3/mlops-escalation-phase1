@@ -38,6 +38,7 @@ loki.process "api" {
         request_id = "request_id",
         route      = "route",
         decision   = "decision",
+        trace_id   = "trace_id",
       }
     }
 
@@ -52,6 +53,7 @@ loki.process "api" {
         request_id = "",
         route      = "",
         decision   = "",
+        trace_id   = "",
       }
     }
   }
@@ -62,5 +64,34 @@ loki.process "api" {
 loki.write "default" {
   endpoint {
     url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// ---- traces: apps send OTLP/HTTP to Alloy (:4318), Alloy batches and forwards to Tempo ----
+// A collector in the middle means apps only know one endpoint; sampling, batching or a second
+// backend can be added here without touching the apps.
+otelcol.receiver.otlp "default" {
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    traces = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+
+    tls {
+      insecure = true
+    }
   }
 }

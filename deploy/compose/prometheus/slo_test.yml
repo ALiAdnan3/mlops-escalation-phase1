@@ -1,0 +1,54 @@
+# promtool test rules deploy/compose/prometheus/slo_test.yml
+rule_files:
+  - slo.yml
+
+evaluation_interval: 30s
+
+tests:
+  # Outage: 10% of /v1 requests fail (burn rate 20x) -> the fast-burn page fires within minutes.
+  - interval: 30s
+    input_series:
+      - series: 'http_requests_total{handler="/v1/escalation", method="POST", status="2xx"}'
+        values: "0+90x40"
+      - series: 'http_requests_total{handler="/v1/escalation", method="POST", status="5xx"}'
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ApiAvailabilityBudgetBurnFast
+        exp_alerts: []                   # still inside `for: 2m`
+      - eval_time: 10m
+        alertname: ApiAvailabilityBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: availability
+            exp_annotations:
+              summary: "API error budget burning fast"
+              description: "5xx ratio 10%: at this rate the 30-day budget (0.5%) is gone within days."
+
+  # Healthy: 0.2% errors is inside the 0.5% budget -> no page.
+  - interval: 30s
+    input_series:
+      - series: 'http_requests_total{handler="/v1/escalation", method="POST", status="2xx"}'
+        values: "0+998x40"
+      - series: 'http_requests_total{handler="/v1/escalation", method="POST", status="5xx"}'
+        values: "0+2x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ApiAvailabilityBudgetBurnFast
+        exp_alerts: []
+
+  # Circuit breaker held open for 5 minutes -> warning.
+  - interval: 1m
+    input_series:
+      - series: 'support_llm_circuit_state'
+        values: "2x10"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: LlmCircuitOpen
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "LLM circuit breaker open"
+              description: "The LLM keeps failing; chat answers are extractive until it recovers."
