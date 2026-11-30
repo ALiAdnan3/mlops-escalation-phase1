@@ -161,6 +161,9 @@ Each phase lists the goal, what was done, why it came at that point, how it was 
   `aquasecurity/trivy-action@0.33.1` no longer existed. In March 2026 attackers had force-pushed that
   action's version tags to credential-stealing code, and the clean-up deleted the old tags. Fix (D60):
   pin third-party actions to full commit SHAs, which can't be moved.
+- **Run 3:** all 7 jobs green: lint, tests (coverage floor), secret scan, monitoring-config tests,
+  DAG import check, the pipeline (data gate, training, model gate, cross-platform reproduce check, agent
+  eval gate) and the Docker build with smoke test and Trivy image scan.
 - **Lessons:**
   - Running CI on a *different machine* is a test in itself: it found a reproducibility assumption that
     held only on the developer's laptop.
