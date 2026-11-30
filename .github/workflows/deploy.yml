@@ -86,7 +86,7 @@ jobs:
         run: echo "DEPLOY_HOST secret not set; images are in GHCR, nothing deployed." >> "$GITHUB_STEP_SUMMARY"
       - name: Roll out on the VM
         if: env.DEPLOY_HOST != ''
-        uses: appleboy/ssh-action@v1
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2   # v1 (1.2.x), pinned by SHA (D60)
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}

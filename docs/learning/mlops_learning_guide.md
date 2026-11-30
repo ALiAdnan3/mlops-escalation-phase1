@@ -409,6 +409,12 @@ pipeline + model gate vs the production benchmark → register + reproduce check
 Trivy image scan; in parallel, observability config (promtool, Alloy, compose), the Airflow DAG import
 check, and security scanning. Cheap checks run first, so most mistakes fail in seconds.
 
+**Supply chain: pin what runs with your secrets.** A version tag (`@v2`, `@0.33.1`) is a movable pointer.
+In March 2026 attackers force-pushed 76 of 77 tags of the popular `trivy-action` to credential-stealing
+code (CVE-2026-33634); every pipeline using a tag ran it for ~12 hours. A full commit SHA can't be moved.
+This repo pins third-party actions by SHA (decision D60). It was discovered the practical way: CI failed
+because the old tag had been deleted during the clean-up.
+
 ### G4. CD
 `deploy.yml` runs only after CI succeeded on a *push* to main (not on a fork's pull request). It builds and
 pushes images to GHCR with lowercase names and SHA tags, then rolls out to the VM over SSH. Rolling back

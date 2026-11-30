@@ -7,7 +7,8 @@ on:
     # removes this trigger with it; deploy.yml still only fires for main.
     branches: [main, rough-dev]
 
-# Third-party actions are pinned to major tags for readability; pinning to a full commit SHA is the stricter option.
+# GitHub-owned actions (actions/*) and docker/* are pinned to major tags; other third-party actions are
+# pinned to full commit SHAs (D60: the 2026 trivy-action tag hijack). Dependabot keeps both up to date.
 permissions:
   contents: read
 
@@ -204,7 +205,9 @@ jobs:
 
       # Scanned here because the image only exists inside this job. Only fixable CRITICAL findings fail the build.
       - name: Trivy image scan
-        uses: aquasecurity/trivy-action@0.33.1
+        # pinned to a commit: in March 2026 this action's tags were force-pushed to malicious code
+        # (CVE-2026-33634) and the old unprefixed tags were deleted; a SHA cannot be moved (D60)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25   # v0.36.0
         with:
           image-ref: escalation-api:ci
           severity: CRITICAL
@@ -218,7 +221,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # gitleaks scans history
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7   # v2 (2.3.x), pinned by SHA (D60)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v6

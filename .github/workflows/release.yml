@@ -4,7 +4,8 @@ on:
   push:
     tags: ["v*.*.*"]
 
-# Third-party actions are pinned to major tags for readability; pinning to a full commit SHA is the stricter option.
+# GitHub-owned actions (actions/*) and docker/* are pinned to major tags; other third-party actions are
+# pinned to full commit SHAs (D60: the 2026 trivy-action tag hijack). Dependabot keeps both up to date.
 permissions:
   contents: read
 
