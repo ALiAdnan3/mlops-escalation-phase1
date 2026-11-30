@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -21,6 +22,8 @@ from pathlib import Path
 
 ORDER_STATUSES = ["processing", "shipped", "out for delivery", "delivered", "delayed"]
 ORDER_ID = re.compile(r"^[A-Za-z0-9-]{4,20}$")
+PRIORITIES = {"low", "normal", "high"}
+log = logging.getLogger("agent.tools")
 _ticket_lock = threading.Lock()
 
 SPECS = [
@@ -66,10 +69,14 @@ def lookup_order(order_id: str) -> dict:
 def create_ticket(path: str, summary: str, priority: str = "normal", source: str = "agent") -> dict:
     ticket = {"ticket_id": f"T-{uuid.uuid4().hex[:8].upper()}", "ts": time.time(), "priority": priority,
               "summary": summary[:300], "source": source}
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with _ticket_lock, p.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(ticket) + "\n")
+    try:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with _ticket_lock, p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ticket) + "\n")
+    except OSError as e:                         # disk full, read-only volume...: report, don't crash the chat
+        log.error("helpdesk write failed: %s", type(e).__name__)
+        return {"error": "helpdesk unavailable, the ticket could not be created"}
     return {"ticket_id": ticket["ticket_id"], "priority": priority}
 
 
@@ -81,7 +88,10 @@ def run(name: str, args: dict, model, tickets_path: str) -> dict:
         if name == "lookup_order":
             return lookup_order(str(args["order_id"]))
         if name == "create_ticket":
-            return create_ticket(tickets_path, str(args["summary"]), str(args.get("priority", "normal")))
+            priority = str(args.get("priority", "normal"))
+            if priority not in PRIORITIES:
+                return {"error": f"priority must be one of {sorted(PRIORITIES)}"}
+            return create_ticket(tickets_path, str(args["summary"]), priority)
         return {"error": f"unknown tool {name}"}
     except (KeyError, TypeError, ValueError) as e:
         return {"error": f"bad arguments for {name}: {e}"}

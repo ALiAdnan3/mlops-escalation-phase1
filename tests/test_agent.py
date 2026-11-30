@@ -95,3 +95,37 @@ def test_openai_request_uses_reasoning_model_parameters():
     assert s.llm_key == "sk-test"
     local = llm.request_body(Settings(llm_base_url="http://localhost:11434/v1", llm_model="llama3.2:3b"), [{"role": "user", "content": "hi"}], None)
     assert "max_tokens" in local and "tools" not in local
+
+
+# ---------------------------------------------------------------- review regressions
+def test_model_that_keeps_calling_tools_past_the_cap_gets_extractive_not_500(settings, monkeypatch):
+    loop = {"content": None, "tool_calls": [tool_call("lookup_order", {"order_id": "12345"})]}
+    scripted(monkeypatch, [loop] * 10)                         # ignores the withheld tools, keeps asking
+    out = run("where is order 12345", settings)
+    assert out["source"] == "extractive" and len(out["tool_calls"]) == settings.agent_max_tool_rounds
+
+
+def test_high_round_cap_does_not_hit_the_recursion_limit(tmp_path, monkeypatch):
+    s = Settings(llm_enabled=True, tickets_path=str(tmp_path / "t.jsonl"), agent_max_tool_rounds=12)
+    loop = {"content": None, "tool_calls": [tool_call("lookup_order", {"order_id": "12345"})]}
+    scripted(monkeypatch, [loop] * 12 + [{"content": "done"}])
+    assert run("where is order 12345", s)["answer"] == "done"
+
+
+def test_empty_llm_reply_is_never_sent_to_the_customer(settings, monkeypatch):
+    scripted(monkeypatch, [{"content": ""}])                   # reasoning model spent its budget thinking
+    out = run("how do i get a refund", settings)
+    assert out["source"] == "extractive" and out["answer"]
+
+
+def test_handoff_survives_a_helpdesk_write_failure(tmp_path, monkeypatch):
+    blocked = tmp_path / "a_file"
+    blocked.write_text("x")
+    s = Settings(tickets_path=str(blocked / "tickets.jsonl"))  # parent is a file -> OSError
+    scripted(monkeypatch, [])
+    out = run("talk to a human agent", s, escalate=True)
+    assert out["source"] == "handoff" and out["ticket_id"] is None and "support team" in out["answer"]
+
+
+def test_invalid_ticket_priority_is_rejected():
+    assert "error" in tools.run("create_ticket", {"summary": "x", "priority": "urgent!!"}, MODEL, "unused")

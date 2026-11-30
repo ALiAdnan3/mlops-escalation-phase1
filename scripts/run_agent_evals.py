@@ -76,13 +76,16 @@ async def judge(settings: Settings, query: str, answer: str, evidence: str) -> d
     rubric = ("You grade a support bot's answer. Reply with JSON only: {\"grounded\": true|false, "
               "\"helpful\": 1-5}. grounded = every factual claim is supported by the EVIDENCE (tool outputs); "
               "helpful = how well it answers the QUESTION.")
-    msg = await llm.complete(settings, [{"role": "system", "content": rubric},
-                                        {"role": "user", "content": f"QUESTION: {query}\nEVIDENCE: {evidence[:4000]}"
-                                                                    f"\nANSWER: {answer}"}])
     try:
-        return json.loads(re.search(r"\{.*\}", msg.get("content") or "", re.S).group(0))
-    except (AttributeError, json.JSONDecodeError):
+        msg = await llm.complete(settings, [{"role": "system", "content": rubric},
+                                            {"role": "user", "content": f"QUESTION: {query}\n"
+                                             f"EVIDENCE: {evidence[:4000]}\nANSWER: {answer}"}])
+        verdict = json.loads(re.search(r"\{.*\}", msg.get("content") or "", re.S).group(0))
+    except (llm.LLMUnavailable, AttributeError, json.JSONDecodeError):
         return {"grounded": None, "helpful": None}
+    grounded = verdict.get("grounded")                 # judges sometimes answer "true" as a string
+    return {"grounded": grounded if isinstance(grounded, bool) else str(grounded).lower() == "true",
+            "helpful": verdict.get("helpful")}
 
 
 async def run_case(graph, model, settings, case: dict, use_judge: bool) -> dict:
@@ -128,9 +131,12 @@ def main() -> int:
         settings = Settings(llm_enabled=True, tickets_path=str(tickets))
     else:
         settings = Settings(llm_enabled=True, tickets_path=str(tickets))
-        if not settings.llm_key or settings.llm_key == "ollama" and settings.is_openai:
-            print("live mode needs OPENAI_API_KEY in .env (or LLM_BASE_URL/LLM_API_KEY for another provider)")
+        if settings.is_openai and not settings.openai_api_key and settings.llm_api_key in ("", "ollama"):
+            print("live mode against OpenAI needs OPENAI_API_KEY in .env")
             return 2
+        if settings.openai_api_key and not settings.is_openai:
+            print(f"note: OPENAI_API_KEY is set but LLM_BASE_URL is {settings.llm_base_url}; "
+                  "set LLM_BASE_URL=https://api.openai.com/v1 to use OpenAI")
     model = EscalationModel.load(args.model_dir)
     model.predict(["warm up"])                          # first call loads weights; keep it out of latency
     graph = agent_graph.build()
@@ -155,8 +161,9 @@ def main() -> int:
         "tokens_total": sum(r["tokens"] for r in rows),
     }
     gated = ["route_accuracy", "groundedness"] + (["tool_selection", "must_contain"] if args.mode == "live" else [])
+    # a gated metric that could not be computed is a failure (e.g. every LLM call failed -> no answers)
     failures = [f"{k} {summary[k]} < {golden['thresholds'][k]}" for k in gated
-                if summary[k] is not None and summary[k] < golden["thresholds"][k]]
+                if summary[k] is None or summary[k] < golden["thresholds"][k]]
     summary["gate"] = "PASS" if not failures else "FAIL: " + "; ".join(failures)
 
     out = Path(args.out)

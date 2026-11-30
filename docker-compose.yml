@@ -42,6 +42,8 @@ services:
       API_KEYS: ${API_KEYS:-}
       SHADOW_MODEL_URI: ${SHADOW_MODEL_URI:-models:/escalation-model@challenger}
       SHADOW_SAMPLE_RATE: ${SHADOW_SAMPLE_RATE:-0.25}
+      LANGSMITH_HIDE_INPUTS: "true"                     # traces keep flow + timings, not customer text
+      LANGSMITH_HIDE_OUTPUTS: "true"
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-escalation-support}

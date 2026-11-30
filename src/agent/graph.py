@@ -38,6 +38,7 @@ SYSTEM_PROMPT = (
 )
 HANDOFF_MESSAGE = ("I'm connecting you with a member of our support team. Your ticket is {ticket}; "
                    "an agent will pick it up shortly.")
+HANDOFF_NO_TICKET = "I'm connecting you with a member of our support team; an agent will pick this up shortly."
 
 
 class AgentState(TypedDict, total=False):
@@ -61,10 +62,12 @@ def build() -> Any:
     def handoff(state: AgentState, config) -> AgentState:
         settings = config["configurable"]["settings"]
         ticket = tools.create_ticket(settings.tickets_path, state["query"], "high", source="escalation-gate")
-        TOOL_CALLS.labels("create_ticket", "ok").inc()
-        return {"answer": HANDOFF_MESSAGE.format(ticket=ticket["ticket_id"]), "source": "handoff",
-                "ticket_id": ticket["ticket_id"],
-                "tool_calls": [{"tool": "create_ticket", "args": {"priority": "high"}, "ok": True}]}
+        ok = "error" not in ticket
+        TOOL_CALLS.labels("create_ticket", "ok" if ok else "error").inc()
+        # even if the helpdesk is down the customer is told a person will help; ops see the error metric
+        answer = HANDOFF_MESSAGE.format(ticket=ticket["ticket_id"]) if ok else HANDOFF_NO_TICKET
+        return {"answer": answer, "source": "handoff", "ticket_id": ticket.get("ticket_id"),
+                "tool_calls": [{"tool": "create_ticket", "args": {"priority": "high"}, "ok": ok}]}
 
     async def agent(state: AgentState, config) -> AgentState:
         settings = config["configurable"]["settings"]
@@ -77,16 +80,22 @@ def build() -> Any:
         except llm.LLMUnavailable as e:
             log.info("agent falling back to extractive answer (%s)", e)
             return {"source": "extractive", "messages": messages}
-        messages = messages + [{k: v for k, v in reply.items() if k in ("role", "content", "tool_calls")}]
-        if reply.get("tool_calls"):
+        content = (reply.get("content") or "").strip()
+        if reply.get("tool_calls") and not out_of_rounds:
+            messages = messages + [{k: v for k, v in reply.items() if k in ("role", "content", "tool_calls")}]
             return {"messages": messages}
-        return {"messages": messages, "answer": (reply.get("content") or "").strip(), "source": "llm"}
+        if not content:
+            # out of rounds but still asking for tools, or an empty reply (a reasoning model can spend
+            # its whole token budget thinking): never send the customer a blank message
+            log.info("agent got no usable answer (round %s); extractive fallback", state.get("rounds", 0))
+            return {"source": "extractive", "messages": messages}
+        messages = messages + [{"role": "assistant", "content": content}]
+        return {"messages": messages, "answer": content, "source": "llm"}
 
     def after_agent(state: AgentState) -> str:
         if state.get("source") == "extractive":
             return "extractive"
-        last = state["messages"][-1]
-        return "tools" if last.get("tool_calls") and not state.get("answer") else END
+        return END if state.get("answer") else "tools"
 
     def run_tools(state: AgentState, config) -> AgentState:
         model, settings = config["configurable"]["model"], config["configurable"]["settings"]
@@ -113,7 +122,10 @@ def build() -> Any:
 
     def extractive(state: AgentState) -> AgentState:
         top = state["gate"]["top_matches"]
-        return {"answer": top[0]["text"] if top else "", "source": "extractive"}
+        text = top[0]["text"] if top else ""
+        if state.get("ticket_id"):              # a ticket was opened before the LLM gave up: say so
+            text = f"{text}\n\nI've also opened ticket {state['ticket_id']} for our support team."
+        return {"answer": text, "source": "extractive"}
 
     g = StateGraph(AgentState)
     g.add_node("handoff", handoff)
@@ -130,6 +142,8 @@ def build() -> Any:
 
 async def answer(graph, model, settings, query: str, gate: dict) -> AgentState:
     """Run one conversation turn. `gate` is the escalation model's result for `query`."""
+    # each tool round = 2 graph steps (agent + tools); leave room for route/final steps
+    limit = 2 * settings.agent_max_tool_rounds + 6
     return await graph.ainvoke({"query": query, "gate": gate, "tool_calls": [], "rounds": 0},
                                config={"configurable": {"model": model, "settings": settings},
-                                       "recursion_limit": 20})
+                                       "recursion_limit": limit})

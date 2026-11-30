@@ -29,6 +29,7 @@ fi
 sudo mkdir -p "$APP_DIR" && sudo chown "$USER" "$APP_DIR"
 [ -d "$APP_DIR/.git" ] || git clone "$REPO_URL" "$APP_DIR"
 # the trainer container (uid 10001) reads labelled batches from this bind-mounted folder
+mkdir -p "$APP_DIR/data/new_batches"   # DVC-tracked, so absent in a fresh clone (D58)
 chmod 777 "$APP_DIR/data/new_batches"
 
 cat <<MSG

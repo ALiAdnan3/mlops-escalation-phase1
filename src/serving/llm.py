@@ -1,15 +1,18 @@
 """LLM client for the support agent: OpenAI-compatible /chat/completions with tool calling.
 
 The ML model decides *whether* the bot answers; the LLM (via the agent in src/agent/) writes the reply
-and may call tools. Works with OpenAI (default when OPENAI_API_KEY is set), Ollama or any
-OpenAI-compatible endpoint. If the LLM is disabled, failing or its circuit is open, `complete` raises
-LLMUnavailable and the agent answers extractively (the best KB answer), so chat never blocks on it.
+and may call tools. Works with OpenAI (LLM_BASE_URL=https://api.openai.com/v1 + OPENAI_API_KEY, as in
+.env), Ollama (the default base URL) or any OpenAI-compatible endpoint. If the LLM is disabled,
+failing or its circuit is open, `complete` raises LLMUnavailable and the agent answers extractively
+(the best KB answer), so chat never blocks on it.
 
 Resilience: transient failures (timeout, 429, 5xx) are retried with exponential backoff + jitter, and a
 circuit breaker stops calling an LLM that keeps failing.
 
-LangSmith: `traceable` only sends traces when LANGSMITH_TRACING=true and LANGSMITH_API_KEY are set, and
-`_redact` keeps secrets and the customer's text out of them (sizes only).
+LangSmith: traces are sent only when LANGSMITH_TRACING=true and LANGSMITH_API_KEY are set. `_redact` /
+`_redact_output` keep secrets and customer text out of this span, and compose sets LANGSMITH_HIDE_INPUTS /
+LANGSMITH_HIDE_OUTPUTS so LangGraph's own spans (which carry the conversation state) are hidden too:
+traces show the flow, timings and tool names, not what customers wrote.
 """
 from __future__ import annotations
 
@@ -58,7 +61,13 @@ def request_body(settings: Settings, messages: list[dict], tools: list[dict] | N
     return body
 
 
-@traceable(name="llm_completion", run_type="llm", process_inputs=_redact)
+def _redact_output(output) -> dict:
+    out = output if isinstance(output, dict) else {}
+    return {"answer_chars": len(out.get("content") or ""),
+            "tool_calls": [c.get("function", {}).get("name") for c in out.get("tool_calls") or []]}
+
+
+@traceable(name="llm_completion", run_type="llm", process_inputs=_redact, process_outputs=_redact_output)
 async def complete(settings: Settings, messages: list[dict], tools: list[dict] | None = None) -> dict:
     """One chat completion. Returns the assistant message (may contain `tool_calls`)."""
     if not settings.llm_enabled:

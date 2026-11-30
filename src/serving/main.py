@@ -177,8 +177,9 @@ def live_model(request: Request):
     return model, info
 
 
-def score(request: Request, query: str, explain: bool) -> tuple[dict, dict]:
-    """Shared by /v1/escalation and /v1/chat: predict, record metrics + prediction log."""
+def score(request: Request, query: str, explain: bool, keep_model: bool = False) -> tuple[dict, dict]:
+    """Shared by /v1/escalation and /v1/chat: predict, record metrics + prediction log.
+    keep_model=True adds the model object under "_model" (for the agent's search_kb tool)."""
     model, info = live_model(request)
     with span("model.predict", model_version=info["model_version"]):
         result = model.predict([query])[0]
@@ -189,6 +190,8 @@ def score(request: Request, query: str, explain: bool) -> tuple[dict, dict]:
     request.app.state.predictions.write(request.state.request_id, query, result, info["model_version"])
     log.info("decision", extra={"request_id": request.state.request_id, "model_version": info["model_version"],
                                 "decision": "escalate" if result["escalate"] else "answer"})
+    if keep_model:
+        result["_model"] = model
     return result, info
 
 
@@ -220,14 +223,19 @@ def escalation(body: EscalationRequest, request: Request, response: Response, ba
 @limiter.limit(RATE_LIMIT)
 async def chat(body: ChatRequest, request: Request, response: Response, background: BackgroundTasks,
                settings: SettingsDep):
-    result, info = await run_in_threadpool(score, request, body.query, False)
+    result, info = await run_in_threadpool(score, request, body.query, False, True)
     shadow_compare(request, background, body.query, result)
     common = {"probability": result["probability"], "model_version": info["model_version"],
               "prompt_version": PROMPT_VERSION, "request_id": request.state.request_id}
     # the agent: handoff (ticket) when the model escalates, otherwise LLM + tools, extractive fallback
-    model, _ = live_model(request)
-    with span("agent.run"):
-        out = await agent_graph.answer(request.app.state.agent, model, settings, body.query, result)
+    model = result.pop("_model")                       # the model that scored this request (no hot-swap race)
+    try:
+        with span("agent.run"):
+            out = await agent_graph.answer(request.app.state.agent, model, settings, body.query, result)
+    except Exception:                                   # an agent bug must not cost the customer an answer
+        log.exception("agent failed; extractive fallback", extra={"request_id": request.state.request_id})
+        top = result["top_matches"]
+        out = {"answer": top[0]["text"] if top else "", "source": "extractive", "tool_calls": []}
     ANSWERS.labels(out["source"]).inc()
     return ChatResponse(answer=out["answer"], escalated=result["escalate"], source=out["source"],
                         ticket_id=out.get("ticket_id"), tool_calls=out.get("tool_calls") or [], **common)

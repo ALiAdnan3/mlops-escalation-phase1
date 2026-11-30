@@ -29,8 +29,11 @@ def main() -> None:
     if Path("mlruns").exists():
         shutil.make_archive(str(out / "mlruns"), "gztar", "mlruns")
         print("local artifacts -> mlruns.tar.gz")
-    volume = subprocess.run(["docker", "volume", "ls", "-q", "--filter", "name=mlflow-data"],
-                            capture_output=True, text=True).stdout.split()
+    try:
+        volumes = subprocess.run(["docker", "volume", "ls", "-q"], capture_output=True, text=True).stdout.split()
+    except FileNotFoundError:                    # no docker on this machine: local backup is all there is
+        volumes = []
+    volume = [v for v in volumes if v.endswith("_mlflow-data")]
     if volume:
         subprocess.run(["docker", "run", "--rm", "-v", f"{volume[0]}:/data:ro", "-v", f"{out.resolve()}:/b",
                         "busybox:1.37", "tar", "czf", "/b/mlflow-data.tgz", "-C", "/data", "."], check=True)

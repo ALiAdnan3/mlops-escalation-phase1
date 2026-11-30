@@ -8,8 +8,8 @@
     "must_contain": 1.0,
     "groundedness": 1.0,
     "judge_grounded": null,
-    "latency_p50_s": 0.062,
-    "latency_max_s": 0.074,
+    "latency_p50_s": 0.055,
+    "latency_max_s": 0.072,
     "tokens_total": 0,
     "gate": "PASS"
   },
@@ -23,7 +23,7 @@
         "search_kb"
       ],
       "answer": "Sure! I understand that you are seeking assistance in understanding the situations in which you can request refunds. I'm here to guide you through it. Here are the most common scenarios where you may be eligible for a refund:\n\n1. **Product or Service Defect:** If the product or service you received has a defect or doesn't meet the description provided, you may be entitled to a refund.\n2. **Cancell",
-      "latency_s": 0.064,
+      "latency_s": 0.072,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -38,7 +38,7 @@
         "search_kb"
       ],
       "answer": "I'm happy to help! I completely understand your need to review our reimbursement policy, and I'm here to assist you. Our reimbursement policy outlines the situations in which you may be eligible for a refund or reimbursement. It covers scenarios such as product or service defects, cancellation within the grace period, unauthorized charges, event cancellation, duplicate charges, and non-receipt of ",
-      "latency_s": 0.065,
+      "latency_s": 0.059,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 0.985,
@@ -53,7 +53,7 @@
         "lookup_order"
       ],
       "answer": "Order 48213 is shipped.",
-      "latency_s": 0.057,
+      "latency_s": 0.037,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -68,7 +68,7 @@
         "lookup_order"
       ],
       "answer": "Order AB-7781 is processing.",
-      "latency_s": 0.036,
+      "latency_s": 0.034,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -98,7 +98,7 @@
         "search_kb"
       ],
       "answer": "I'm happy to help! To assist you with changing your delivery address, you can follow these steps. First, log in to your account on our website. Then, navigate to the \"Account Settings\" or \"Profile\" section. Look for the option to edit your shipping address and click on it. Make the necessary changes, ensuring that all the details are accurate and up to date. Finally, don't forget to save your chan",
-      "latency_s": 0.062,
+      "latency_s": 0.068,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -113,7 +113,7 @@
         "search_kb"
       ],
       "answer": "I'm not mistaken that you don't want to proceed with your order with the order number {{Order Number}}. Our team is here to assist you with canceling it. To cancel your order, please follow these steps:\n\n1. Log into your {{Online Company Portal Info}} using your credentials.\n2. Go to your '{{Online Order Interaction}}' or '{{Online Order Interaction}}' section.\n3. Locate the purchase with the orde",
-      "latency_s": 0.065,
+      "latency_s": 0.058,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -128,7 +128,7 @@
         "search_kb"
       ],
       "answer": "Definitely! Let's explore the various delivery options available to you:\n\n1. Standard Shipping: This is our standard and most economical shipping option, typically arriving within 5-7 business days.\n2. Expedited Shipping: If you need your items a bit faster, you can opt for our expedited shipping, which usually delivers within 2-3 business days.\n3. Express Shipping: For even quicker delivery, we o",
-      "latency_s": 0.06,
+      "latency_s": 0.055,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 0.983,
@@ -143,7 +143,7 @@
         "search_kb"
       ],
       "answer": "I've grasped that you're unsure about the process of creating a {{Account Type}} account. Don't worry, I'm here to help you every step of the way. To get started, you can visit our website at {{Website URL}} and navigate to the account creation page. Once you're there, you'll find a clear and user-friendly interface that will guide you through the account creation process. If you encounter any dif",
-      "latency_s": 0.068,
+      "latency_s": 0.053,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -158,7 +158,7 @@
         "search_kb"
       ],
       "answer": "I can see that you're unsure about how to reset the password for your user account. Don't worry, I'm here to assist you every step of the way! To initiate the password reset process, please follow these instructions:\n\n1. Go to the login page of our platform.\n2. Look for the \"Forgot Password\" option and click on it.\n3. You will be prompted to enter the email address associated with your user profil",
-      "latency_s": 0.065,
+      "latency_s": 0.056,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -173,7 +173,7 @@
         "search_kb"
       ],
       "answer": "Certainly! I completely understand your need to download your invoice from {{Person Name}}. Allow me a moment to retrieve the invoice for you. Once I have it, I will guide you through the download process. In the meantime, if you have any other questions or concerns, feel free to let me know. I'm here to help you every step of the way!",
-      "latency_s": 0.063,
+      "latency_s": 0.058,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -188,7 +188,7 @@
         "search_kb"
       ],
       "answer": "We've received your message to us with your request. I understand that you would like to switch something in order number {{Order Number}}. To better assist you, could you please provide more details about the item you would like to switch and the item you would like to switch it with? This way, we can ensure we find the best solution for you. Your satisfaction is our top priority, and we're here ",
-      "latency_s": 0.062,
+      "latency_s": 0.056,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -203,7 +203,7 @@
         "search_kb"
       ],
       "answer": "Of course, I can help you with that. To view the cancellation charge, you can refer to the terms and conditions of your agreement or contact our customer support team. They will be able to provide you with the necessary information regarding the cancellation fee.",
-      "latency_s": 0.063,
+      "latency_s": 0.061,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -218,7 +218,7 @@
         "search_kb"
       ],
       "answer": "I've grasped that you're looking to obtain your money back and I'm here to assist you with that. To ensure a smooth process, I recommend reaching out to our customer support team. They have the expertise to guide you through the necessary steps and provide the most accurate information regarding the refund process. You can reach our customer support team by calling {{Customer Support Phone Number}",
-      "latency_s": 0.07,
+      "latency_s": 0.058,
       "tools_ok": true,
       "contains_ok": true,
       "grounded_lexical": 1.0,
@@ -232,8 +232,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-44E7932A; an agent will pick it up shortly.",
-      "latency_s": 0.074,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-00C3F380; an agent will pick it up shortly.",
+      "latency_s": 0.031,
       "tokens": 0
     },
     {
@@ -244,8 +244,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-F7EE20E4; an agent will pick it up shortly.",
-      "latency_s": 0.039,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-17D5971A; an agent will pick it up shortly.",
+      "latency_s": 0.031,
       "tokens": 0
     },
     {
@@ -256,8 +256,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-4734A829; an agent will pick it up shortly.",
-      "latency_s": 0.033,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-F04DEAD4; an agent will pick it up shortly.",
+      "latency_s": 0.03,
       "tokens": 0
     },
     {
@@ -268,8 +268,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-CC68BCD1; an agent will pick it up shortly.",
-      "latency_s": 0.033,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-EFD6EE2C; an agent will pick it up shortly.",
+      "latency_s": 0.03,
       "tokens": 0
     },
     {
@@ -280,8 +280,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-22E03E31; an agent will pick it up shortly.",
-      "latency_s": 0.038,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-33612D5F; an agent will pick it up shortly.",
+      "latency_s": 0.031,
       "tokens": 0
     },
     {
@@ -292,8 +292,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-7003BC4C; an agent will pick it up shortly.",
-      "latency_s": 0.036,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-77AB7DF1; an agent will pick it up shortly.",
+      "latency_s": 0.03,
       "tokens": 0
     },
     {
@@ -304,8 +304,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-21432987; an agent will pick it up shortly.",
-      "latency_s": 0.036,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-4DBF90C6; an agent will pick it up shortly.",
+      "latency_s": 0.028,
       "tokens": 0
     }
   ]
