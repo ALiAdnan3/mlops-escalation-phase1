@@ -136,6 +136,8 @@ def retrain(champion_dir: str | Path, champion_version: str | None, batches_dir:
     for k, v in promote.metrics_to_tags(chal_m).items():
         client.set_model_version_tag(name, version, k, v)
     client.set_model_version_tag(name, version, "trigger", trigger)
+    # the worker treats a batch as used once any version was trained on it (promoted or not)
+    client.set_model_version_tag(name, version, "batches", ",".join(batch_files))
 
     ok, reasons = promote.decide(chal_m, champ_m, params["evaluate"]["tolerance"])
     if ok:

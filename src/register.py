@@ -56,8 +56,8 @@ def main() -> int:
     uri = setup_mlflow(mcfg["tracking_uri"], mcfg["experiment"])
     client, name = mlflow.MlflowClient(), mcfg["registered_model"]
     version = log_and_register(cfg["model_dir"], cand["run_id"], name)
-    for k in ("data_version", "test_md5", "model_version"):
-        client.set_model_version_tag(name, version, k, str(cand[k]))
+    for tag, k in (("data_version", "data_version"), ("testset_md5", "test_md5"), ("model_version", "model_version")):
+        client.set_model_version_tag(name, version, tag, str(cand[k]))
     client.set_model_version_tag(name, version, "git_sha", EscalationModel.load(cfg["model_dir"]).meta["git_sha"])
 
     promoted, reasons = promote.consider(client, name, version, {"test": cand["test"]},

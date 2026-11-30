@@ -47,8 +47,12 @@ def tags_to_metrics(tags: dict) -> dict:
     out: dict = {}
     for key, value in tags.items():
         split, _, metric = key.partition("_")
-        if split in ("test", "shifted") and metric:
+        if split not in ("test", "shifted") or not metric:
+            continue
+        try:
             out.setdefault(split, {})[metric] = float(value)
+        except ValueError:      # non-metric tag that happens to share the prefix
+            continue
     return out
 
 

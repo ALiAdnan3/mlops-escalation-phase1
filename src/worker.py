@@ -12,7 +12,7 @@ Run: uvicorn src.worker:app --port 8100
 """
 from __future__ import annotations
 
-import json
+import hmac
 import logging
 import threading
 import time
@@ -24,7 +24,7 @@ import httpx
 import mlflow
 import pandas as pd
 import yaml
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Body, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -112,19 +112,26 @@ class Worker:
 
     # ------------------------------------------------------------------ retraining
     def start_retrain(self, trigger: str) -> tuple[bool, str]:
-        if self._job_lock.locked():
+        # take the lock here (not in the thread) so two alerts arriving together can't both start a run
+        if not self._job_lock.acquire(blocking=False):
             return False, "a retraining run is already in progress"
         cooldown_left = self.last_retrain_finished + self.s.retrain_cooldown_s - time.time()
+        reason = None
         if trigger == "drift-alert" and cooldown_left > 0:
-            return False, f"cooldown: {int(cooldown_left)}s left since the last run"
-        if trigger == "drift-alert" and not self.unseen_batches():
-            # drift without new labels: retraining on the same data can't help, the alert stays for a human
-            return False, "no labelled batch the champion hasn't been trained on"
+            reason = f"cooldown: {int(cooldown_left)}s left since the last run"
+        elif trigger == "drift-alert" and not self.unseen_batches():
+            # drift without new labels: retraining on the same data can't help, the alert stays for a human.
+            # Also stops an operator's rollback from being undone by re-learning the same batch.
+            reason = "no labelled batch that no registered version has been trained on"
+        if reason:
+            self._job_lock.release()
+            return False, reason
         threading.Thread(target=self._retrain_job, args=(trigger,), daemon=True).start()
         return True, "started"
 
     def _retrain_job(self, trigger: str) -> None:
-        with self._job_lock:
+        """Runs with self._job_lock already held by start_retrain; releases it when done."""
+        try:
             RETRAIN_RUNNING.set(1)
             start = time.time()
             try:
@@ -145,12 +152,15 @@ class Worker:
                 RETRAIN_RUNNING.set(0)
             self.last_retrain = {**report, "finished_at": time.time(), "duration_s": round(time.time() - start, 1)}
             self.last_retrain_finished = time.time()
+        finally:
+            self._job_lock.release()
 
     def unseen_batches(self) -> list[str]:
-        """Labelled batch files the current champion was not trained on."""
-        _, model_dir, _ = self.champion()
-        seen = set(json.loads((model_dir / "config.json").read_text(encoding="utf-8")).get("batches") or [])
-        return [f.name for f in sorted(Path(self.s.batches_dir).glob("*.parquet")) if f.name not in seen]
+        """Labelled batch files that no registered version (champion, rejected or rolled back) used yet."""
+        used: set[str] = set()
+        for mv in self.client.search_model_versions(f"name='{self.name}'"):
+            used.update(b for b in (mv.tags or {}).get("batches", "").split(",") if b)
+        return [f.name for f in sorted(Path(self.s.batches_dir).glob("*.parquet")) if f.name not in used]
 
     def notify_api(self) -> None:
         """Ask the API to pick up the new alias now (its poller would within RELOAD_INTERVAL_S anyway)."""
@@ -177,13 +187,13 @@ app = FastAPI(title="Escalation trainer", version="1.0.0", lifespan=lifespan)
 
 
 def require_admin(token: str | None) -> None:
-    if not settings.admin_token or token != settings.admin_token:
+    if not settings.admin_token or not hmac.compare_digest(token or "", settings.admin_token):
         raise HTTPException(403, "admin token required")
 
 
 @app.post("/alerts")
-async def alerts(request: Request):
-    body = await request.json()
+def alerts(body: Annotated[dict, Body()]):
+    # plain def: start_retrain may query the registry, so keep it off the event loop
     received = [(a.get("labels", {}).get("alertname"), a.get("status")) for a in body.get("alerts", [])]
     firing = [a for a in body.get("alerts", []) if a.get("status") == "firing"
               and a.get("labels", {}).get("alertname") == "DriftDetected"]

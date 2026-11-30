@@ -2,6 +2,9 @@
 # DOMAIN can be a free wildcard-DNS name built from the VM's IP, e.g. 20.1.2.3.sslip.io
 app.{$DOMAIN} {
 	encode gzip
+	# admin endpoints stay internal (the trainer calls api:8000 directly)
+	@admin path /admin/*
+	respond @admin 404
 	reverse_proxy api:8000
 }
 

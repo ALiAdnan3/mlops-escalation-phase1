@@ -39,8 +39,18 @@ def read_window(path: str | Path, model_version: str, window: int) -> pd.DataFra
     p = Path(path)
     if not p.exists():
         return pd.DataFrame(columns=COLUMNS)
-    lines = p.read_text(encoding="utf-8").splitlines()[-window * 5:]     # bounded read, newest last
-    records = [r for r in map(json.loads, lines) if r.get("model_version") == model_version]
+    with p.open("rb") as f:                       # read only the tail: records are ~350 bytes each
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - window * 5 * 1024))
+        lines = f.read().decode("utf-8", errors="ignore").splitlines()
+    records = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:                        # cut at the seek point, or the API is mid-write
+            continue
+        if r.get("model_version") == model_version:
+            records.append(r)
     return pd.DataFrame(records[-window:], columns=[*COLUMNS, "ts"])[COLUMNS].astype(float)
 
 

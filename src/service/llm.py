@@ -34,7 +34,12 @@ def build_messages(query: str, references: list[str]) -> list[dict]:
             {"role": "user", "content": f"Reference answers:\n{refs}\n\nCustomer: {query}"}]
 
 
-@traceable(name="answer_generation", run_type="llm")
+def _redact(inputs: dict) -> dict:
+    """What LangSmith records: sizes only. `settings` holds secrets and the query may hold PII."""
+    return {"query_chars": len(inputs.get("query") or ""), "n_references": len(inputs.get("references") or [])}
+
+
+@traceable(name="answer_generation", run_type="llm", process_inputs=_redact)
 async def write_answer(settings: Settings, query: str, references: list[str]) -> tuple[str, str]:
     """Returns (answer, source) where source is "llm" or "extractive"."""
     if not settings.llm_enabled or not references:

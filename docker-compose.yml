@@ -1,3 +1,5 @@
+# Ports are bound to 127.0.0.1: reach them locally or through an SSH tunnel; in the cloud only Caddy
+# (deploy/compose/docker-compose.prod.yml) is public.
 # Full system: API + UI, MLflow registry, trainer (drift monitor + retraining), observability stack.
 # Optional local LLM via `--profile llm`. Start with `make up` (no LLM) or `make up-llm`.
 # Closed loop: drift job -> Pushgateway -> Prometheus DriftDetected -> Alertmanager -> trainer /alerts
@@ -16,7 +18,7 @@ services:
       target: serve
     image: escalation-api:dev
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     environment:
       MODEL_DIR: /app/models/champion            # fallback if the registry is unreachable
       MODEL_URI: models:/escalation-model@champion
@@ -57,7 +59,7 @@ services:
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination /mlflow/artifacts --serve-artifacts
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     volumes:
       - mlflow-data:/mlflow
     healthcheck:
@@ -114,7 +116,7 @@ services:
     image: ollama/ollama:0.12.3
     profiles: ["llm"]
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama-models:/root/.ollama
     healthcheck:
@@ -147,7 +149,7 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=15d
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./deploy/compose/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/compose/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -163,7 +165,7 @@ services:
       - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
     volumes:
       - ./deploy/compose/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
@@ -174,7 +176,7 @@ services:
   pushgateway:
     image: prom/pushgateway:v1.11.1
     ports:
-      - "9091:9091"
+      - "127.0.0.1:9091:9091"
     restart: unless-stopped
     logging: *default-logging
 
@@ -195,7 +197,7 @@ services:
       loki-init:
         condition: service_completed_successfully
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./deploy/compose/loki/loki.yml:/etc/loki/loki.yml:ro
       - loki-data:/loki
@@ -210,7 +212,7 @@ services:
       - --storage.path=/var/lib/alloy/data
       - /etc/alloy/config.alloy
     ports:
-      - "12345:12345"
+      - "127.0.0.1:12345:12345"
     volumes:
       - ./deploy/compose/alloy/config.alloy:/etc/alloy/config.alloy:ro
       # read-only docker socket: Alloy uses it to discover containers and read their logs
@@ -225,7 +227,7 @@ services:
   grafana:
     image: grafana/grafana:12.3.0
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}

@@ -12,6 +12,7 @@ Run: uvicorn src.service.main:app --port 8000
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import time
 import uuid
@@ -191,7 +192,7 @@ def model_info(request: Request):
 @app.post("/admin/reload")
 async def reload_model(request: Request, settings: SettingsDep,
                        x_admin_token: Annotated[str | None, Header()] = None):
-    if not settings.admin_token or x_admin_token != settings.admin_token:
+    if not settings.admin_token or not hmac.compare_digest(x_admin_token or "", settings.admin_token):
         raise HTTPException(403, "admin endpoint disabled or bad token")
     changed = await asyncio.to_thread(request.app.state.store.refresh)
     return {"reloaded": changed, **request.app.state.store.info}

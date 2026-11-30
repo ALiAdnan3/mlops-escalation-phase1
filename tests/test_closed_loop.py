@@ -97,3 +97,65 @@ def test_drift_detected_on_shifted_distribution(tmp_path):
     result = compute_drift(frame(rng, 2000), frame(rng, 200, shift=1.5), 0.5, html_path=tmp_path / "r.html")
     assert result["detected"] and result["drift_share"] == 1.0 and (tmp_path / "r.html").exists()
     assert set(result["columns"]) == set(COLUMNS)
+
+
+def test_non_numeric_test_tags_are_ignored():
+    # regression: a "test_md5"-style tag used to crash float() when re-registering against an existing champion
+    assert promote.tags_to_metrics({"test_f1": "0.9", "test_md5": "a1b2c3"}) == {"test": {"f1": 0.9}}
+
+
+def test_drift_window_skips_half_written_lines(tmp_path):
+    import json
+
+    from src.drift import read_window
+    rec = {c: 0.5 for c in COLUMNS} | {"model_version": "v2", "ts": 1.0}
+    log = tmp_path / "p.jsonl"
+    log.write_text("\n".join([json.dumps(rec)] * 3 + [json.dumps(rec | {"model_version": "v1"}), '{"top1": 0.']),
+                   encoding="utf-8")
+    assert len(read_window(log, "v2", window=10)) == 3
+
+
+class FakeVersion:
+    def __init__(self, batches):
+        self.tags = {"batches": batches} if batches else {}
+
+
+class FakeClient:
+    def __init__(self, versions):
+        self.versions = versions
+
+    def search_model_versions(self, _filter):
+        return self.versions
+
+
+def bare_worker(tmp_path, versions, files):
+    """Worker without __init__ (no registry, no data): only the retrain bookkeeping is exercised."""
+    import threading
+
+    from src.worker import Worker, WorkerSettings
+    for f in files:
+        (tmp_path / f).write_bytes(b"x")
+    w = Worker.__new__(Worker)
+    w.s = WorkerSettings(batches_dir=str(tmp_path), retrain_cooldown_s=0)
+    w.name, w.client = "escalation-model", FakeClient(versions)
+    w._job_lock, w.last_retrain_finished = threading.Lock(), 0.0
+    w._retrain_job = lambda trigger: None          # never actually train; the lock stays held like a real run
+    return w
+
+
+def test_batches_used_by_rejected_versions_count_as_seen(tmp_path):
+    w = bare_worker(tmp_path, [FakeVersion("b1.parquet"), FakeVersion(""), FakeVersion("b2.parquet")],
+                    ["b1.parquet", "b2.parquet", "b3.parquet"])
+    assert w.unseen_batches() == ["b3.parquet"]
+
+
+def test_drift_alert_without_new_batch_does_not_retrain(tmp_path):
+    w = bare_worker(tmp_path, [FakeVersion("b1.parquet")], ["b1.parquet"])
+    started, reason = w.start_retrain("drift-alert")
+    assert not started and "no labelled batch" in reason and not w._job_lock.locked()
+
+
+def test_single_flight_is_atomic(tmp_path):
+    w = bare_worker(tmp_path, [], ["b1.parquet"])
+    assert w.start_retrain("drift-alert")[0]
+    assert w.start_retrain("drift-alert") == (False, "a retraining run is already in progress")
