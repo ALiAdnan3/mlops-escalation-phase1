@@ -3,7 +3,9 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # rough-dev = the working branch: CI runs on its pushes without opening a PR. Deleting the branch
+    # removes this trigger with it; deploy.yml still only fires for main.
+    branches: [main, rough-dev]
 
 # Third-party actions are pinned to major tags for readability; pinning to a full commit SHA is the stricter option.
 permissions:
