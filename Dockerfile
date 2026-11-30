@@ -34,7 +34,7 @@ COPY reports/ reports/
 RUN dvc config --local core.no_scm true \
     && mkdir -p /reference && cp reports/registered_metrics.json reports/baseline_metrics.json /reference/
 ENV MLFLOW_TRACKING_URI=sqlite:///mlflow.db
-CMD ["sh", "-c", "dvc repro -f && python scripts/reproduce_check.py --ref-dir /reference"]
+CMD ["sh", "-c", "dvc repro -f && python scripts/reproduce_check.py --ref-dir /reference --cross-platform"]
 
 # ---------------------------------------------------------------- serve
 FROM base AS serve

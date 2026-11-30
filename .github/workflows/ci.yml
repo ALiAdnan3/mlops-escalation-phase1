@@ -132,7 +132,7 @@ jobs:
         run: dvc repro register
 
       - name: Check metrics against the committed registered run
-        run: python scripts/reproduce_check.py
+        run: python scripts/reproduce_check.py --cross-platform   # reference metrics were produced on Windows (D59)
 
       - name: Agent eval gate (stub LLM; routing, graph, tools; no API key in CI)
         run: |
