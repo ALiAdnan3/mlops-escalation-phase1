@@ -148,8 +148,24 @@ Each phase lists the goal, what was done, why it came at that point, how it was 
   cheapest to add once those existed.
 
 ### Phase 14: Push and CI
-- **Did:** pushed the working branch only (no PR, no merge), watched the GitHub Actions run and fixed
-  what failed there (see the progress log for the outcome).
+- **Did:**
+  - scanned all 34 commits for secrets (gitleaks);
+  - pushed the working branch only (no PR, no merge, nothing on `main`);
+  - let CI run on that branch's pushes, read each failure, fixed it, and pushed again.
+- **Run 1:** 5 of 6 jobs green; the pipeline retrained the model on Linux and the reproducibility check
+  failed. Test F1 was 0.9828 on Linux vs 0.9810 committed from Windows. Different CPU math libraries change
+  the embeddings in the last float digits, and the gradient-boosted trees bin features from the data, so a
+  few borderline cases flip. The keyword baseline, which has no floating-point model, matched exactly.
+  Fix (D59): exact match per platform, headline quality within 0.01 across platforms.
+- **Run 2:** the pipeline was green, but the Docker job couldn't even start, because
+  `aquasecurity/trivy-action@0.33.1` no longer existed. In March 2026 attackers had force-pushed that
+  action's version tags to credential-stealing code, and the clean-up deleted the old tags. Fix (D60):
+  pin third-party actions to full commit SHAs, which can't be moved.
+- **Lessons:**
+  - Running CI on a *different machine* is a test in itself: it found a reproducibility assumption that
+    held only on the developer's laptop.
+  - Anything that runs with your CI secrets is a dependency: pin it as tightly as your Python packages.
+  - Read the failing step's log before changing anything; both fixes came straight from it.
 
 ---
 
