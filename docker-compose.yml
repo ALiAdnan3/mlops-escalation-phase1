@@ -26,9 +26,12 @@ services:
       RELOAD_INTERVAL_S: ${RELOAD_INTERVAL_S:-30}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me-admin}
       LLM_ENABLED: ${LLM_ENABLED:-false}
-      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}   # .env points this at OpenAI
       LLM_MODEL: ${LLM_MODEL:-llama3.2:3b}
       LLM_API_KEY: ${LLM_API_KEY:-ollama}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+      TICKETS_PATH: /app/logs/tickets.jsonl            # the mock helpdesk the agent writes to
       LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-20}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_RAW_QUERIES: ${LOG_RAW_QUERIES:-false}

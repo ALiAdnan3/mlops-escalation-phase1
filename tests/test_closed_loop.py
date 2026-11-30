@@ -267,8 +267,8 @@ def test_cancelled_trial_call_does_not_wedge_the_breaker(monkeypatch):
 
     async def cancelled(*_):
         raise asyncio.CancelledError
-    monkeypatch.setattr(llm, "_complete", cancelled)
+    monkeypatch.setattr(llm, "_post", cancelled)
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(llm.write_answer(Settings(llm_enabled=True), "q", ["kb answer"]))
+        asyncio.run(llm.complete(Settings(llm_enabled=True), [{"role": "user", "content": "q"}]))
     now[0] = 20
     assert b.allow()                                  # the trial slot was released (back to open, then half-open)

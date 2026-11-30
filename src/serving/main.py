@@ -31,9 +31,10 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 from slowapi.errors import RateLimitExceeded
 
+from src.agent import graph as agent_graph
 from src.common.logs import configure_logging
 from src.common.tracing import setup_tracing, span
-from src.serving.llm import PROMPT_VERSION, write_answer
+from src.serving.llm import PROMPT_VERSION
 from src.serving.model_store import ModelStore
 from src.serving.protection import RATE_LIMIT, LoadShedder, limiter, protect, rate_limited, require_api_key
 from src.serving.settings import Settings, get_settings
@@ -42,8 +43,6 @@ from src.serving.telemetry import ANSWERS, PredictionLog, record_decision
 
 log = logging.getLogger("api")
 STATIC = Path(__file__).parent / "static"
-HANDOFF_MESSAGE = ("I'm connecting you with a member of our support team. Your ticket is {ticket}; "
-                   "an agent will pick it up shortly.")
 
 
 # ------------------------------------------------------------------ schemas
@@ -114,6 +113,7 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(store.load)
     app.state.store = store
     app.state.predictions = PredictionLog(settings.prediction_log_path, settings.log_raw_queries)
+    app.state.agent = agent_graph.build()
     app.state.shadow = Shadow(settings.shadow_model_uri) if settings.shadow_model_uri else None
     if app.state.shadow:
         await asyncio.to_thread(app.state.shadow.refresh)
@@ -224,14 +224,13 @@ async def chat(body: ChatRequest, request: Request, response: Response, backgrou
     shadow_compare(request, background, body.query, result)
     common = {"probability": result["probability"], "model_version": info["model_version"],
               "prompt_version": PROMPT_VERSION, "request_id": request.state.request_id}
-    if result["escalate"]:
-        ticket = f"T-{uuid.uuid4().hex[:8].upper()}"     # TODO: create the ticket in a real helpdesk
-        ANSWERS.labels("handoff").inc()
-        return ChatResponse(answer=HANDOFF_MESSAGE.format(ticket=ticket), escalated=True, source="handoff",
-                            ticket_id=ticket, **common)
-    answer, source = await write_answer(settings, body.query, [m["text"] for m in result["top_matches"]])
-    ANSWERS.labels(source).inc()
-    return ChatResponse(answer=answer, escalated=False, source=source, **common)
+    # the agent: handoff (ticket) when the model escalates, otherwise LLM + tools, extractive fallback
+    model, _ = live_model(request)
+    with span("agent.run"):
+        out = await agent_graph.answer(request.app.state.agent, model, settings, body.query, result)
+    ANSWERS.labels(out["source"]).inc()
+    return ChatResponse(answer=out["answer"], escalated=result["escalate"], source=out["source"],
+                        ticket_id=out.get("ticket_id"), tool_calls=out.get("tool_calls") or [], **common)
 
 
 @app.get("/v1/model", dependencies=V1)

@@ -17,12 +17,17 @@ class Settings(BaseSettings):
     reload_interval_s: int = 30             # how often to check whether the alias moved
     admin_token: str | None = None          # enables POST /admin/reload; unset = endpoint disabled
 
-    # Optional LLM answer writer (any OpenAI-compatible endpoint; Ollama by default)
+    # LLM for the support agent (any OpenAI-compatible endpoint: OpenAI, Ollama, ...)
     llm_enabled: bool = False
     llm_base_url: str = "http://localhost:11434/v1"
     llm_model: str = "llama3.2:3b"
     llm_api_key: str = "ollama"             # Ollama ignores it; hosted providers need a real key
+    openai_api_key: str | None = None       # used instead of LLM_API_KEY when calling api.openai.com
     llm_timeout_s: float = 20.0
+    llm_max_tokens: int = 600               # reply budget (reasoning models spend some of it thinking)
+    llm_reasoning_effort: str = ""          # e.g. "minimal" for OpenAI reasoning models; empty = not sent
+    agent_max_tool_rounds: int = 3          # LLM <-> tools round trips before answering anyway
+    tickets_path: str = "logs/tickets.jsonl"    # mock helpdesk used by the create_ticket tool
 
     llm_retries: int = 2                    # attempts per call, transient errors only (timeout, 429, 5xx)
     llm_breaker_failures: int = 3           # consecutive failures that open the circuit
@@ -45,6 +50,14 @@ class Settings(BaseSettings):
     log_raw_queries: bool = False           # support queries contain PII; off unless debugging
     prediction_log_path: str = "logs/predictions.jsonl"
     max_query_chars: int = 500              # same bound as the validation gate
+
+    @property
+    def is_openai(self) -> bool:
+        return "api.openai.com" in self.llm_base_url
+
+    @property
+    def llm_key(self) -> str:
+        return self.openai_api_key if self.is_openai and self.openai_api_key else self.llm_api_key
 
     @property
     def api_key_list(self) -> list[str]:

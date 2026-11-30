@@ -84,6 +84,7 @@ certifi==2026.11.20
     #   evidently
     #   httpcore
     #   httpx
+    #   langchain-core
     #   requests
 cffi==2.1.1
     # via
@@ -279,6 +280,8 @@ httptools==0.9.0
 httpx==0.29.0
     # via
     #   -r requirements.txt
+    #   langchain-core
+    #   langgraph-sdk
     #   litestar
 httpx2==2.16.2
     # via
@@ -328,6 +331,10 @@ joblib==1.6.0
     #   -r requirements.txt
     #   nltk
     #   scikit-learn
+jsonpatch==1.48
+    # via langchain-core
+jsonpointer==3.12
+    # via jsonpatch
 kiwisolver==1.5.1
     # via matplotlib
 kombu==5.7.0
@@ -335,8 +342,31 @@ kombu==5.7.0
     #   celery
     #   dvc
     #   dvc-task
-langsmith==0.16.3
+langchain-core==1.8.5
+    # via
+    #   -r requirements.txt
+    #   langgraph
+    #   langgraph-checkpoint
+    #   langgraph-prebuilt
+    #   langgraph-sdk
+langchain-protocol==0.0.22
+    # via
+    #   langchain-core
+    #   langgraph-sdk
+langgraph==1.2.24
     # via -r requirements.txt
+langgraph-checkpoint==4.3.2
+    # via
+    #   langgraph
+    #   langgraph-prebuilt
+langgraph-prebuilt==1.1.3
+    # via langgraph
+langgraph-sdk==0.4.14
+    # via langgraph
+langsmith==0.16.3
+    # via
+    #   -r requirements.txt
+    #   langchain-core
 limits==5.8.0
     # via slowapi
 litestar==2.25.0
@@ -487,11 +517,14 @@ opentelemetry-util-http==0.66b2
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
     #   opentelemetry-instrumentation-httpx
-orjson==3.13.0 ; implementation_name == 'cpython' or platform_python_implementation != 'PyPy'
+orjson==3.13.0
     # via
     #   dvc-data
+    #   langgraph-sdk
     #   langsmith
     #   sqltrie
+ormsgpack==1.13.1
+    # via langgraph-checkpoint
 packaging==24.2
     # via
     #   deprecation
@@ -499,6 +532,7 @@ packaging==24.2
     #   gunicorn
     #   huggingface-hub
     #   hydra-core
+    #   langchain-core
     #   langsmith
     #   limits
     #   matplotlib
@@ -577,6 +611,8 @@ pydantic==2.14.4
     #   evidently
     #   fastapi
     #   gto
+    #   langchain-core
+    #   langgraph
     #   langsmith
     #   mlflow-skinny
     #   pandera
@@ -635,6 +671,7 @@ pyyaml==6.0.2
     #   -r requirements.txt
     #   evidently
     #   huggingface-hub
+    #   langchain-core
     #   litestar
     #   mlflow-skinny
     #   omegaconf
@@ -752,6 +789,7 @@ tabulate==0.10.0
 tenacity==9.2.1
     # via
     #   -r requirements.txt
+    #   langchain-core
     #   plotly
 threadpoolctl==3.8.0
     # via scikit-learn
@@ -807,6 +845,8 @@ typing-extensions==4.16.0
     #   graphene
     #   httpx2
     #   huggingface-hub
+    #   langchain-core
+    #   langchain-protocol
     #   langsmith
     #   limits
     #   litestar
@@ -854,7 +894,9 @@ urllib3==2.8.0
     #   evidently
     #   requests
 uuid-utils==0.20.0
-    # via langsmith
+    # via
+    #   langchain-core
+    #   langsmith
 uuid6==2025.0.1
     # via evidently
 uvicorn==0.54.0
@@ -883,6 +925,7 @@ wcwidth==0.9.4
     # via prompt-toolkit
 websockets==17.4
     # via
+    #   langgraph-sdk
     #   langsmith
     #   uvicorn
 werkzeug==3.1.9
@@ -896,7 +939,9 @@ wrapt==2.5.2
     #   opentelemetry-instrumentation-httpx
     #   pandera
 xxhash==4.1.0
-    # via langsmith
+    # via
+    #   langgraph
+    #   langsmith
 yarl==1.25.1
     # via aiohttp
 zc-lockfile==4.1
