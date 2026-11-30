@@ -33,6 +33,21 @@ jobs:
       - run: pip install ruff
       - run: ruff check .
 
+  airflow-dags:
+    # import every DAG in the same image compose runs; a broken DAG would otherwise only show up in the UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          docker run --rm -e AIRFLOW__CORE__LOAD_EXAMPLES=false \
+            -v "$PWD/deploy/airflow/dags:/opt/airflow/dags:ro" --entrypoint python apache/airflow:3.4.0 -c "
+          from airflow.dag_processing.dagbag import DagBag
+          bag = DagBag('/opt/airflow/dags')
+          assert not bag.import_errors, bag.import_errors
+          assert {'escalation_retrain', 'escalation_rollback'} <= set(bag.dag_ids), bag.dag_ids
+          print('DAGs ok:', sorted(bag.dag_ids))"
+
   test:
     needs: lint
     runs-on: ubuntu-latest

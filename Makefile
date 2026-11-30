@@ -2,7 +2,7 @@
 # (they are plain shell lines) from Git Bash or PowerShell.
 PY ?= python
 
-.PHONY: install lint test reproduce reproduce-check serve up up-llm down evidence lock
+.PHONY: install lint test reproduce reproduce-check serve up up-llm up-airflow down evidence lock
 
 install:            ## exact versions used for the registered run
 	$(PY) -m pip install -r requirements.lock
@@ -32,8 +32,11 @@ up:                 ## API + Prometheus + Grafana + Loki + Alloy + Alertmanager 
 up-llm:             ## same, plus Ollama (pulls the LLM on first start)
 	docker compose --profile llm up -d --build
 
+up-airflow:         ## same, plus Airflow orchestrating retraining (UI on http://127.0.0.1:8088)
+	docker compose -f docker-compose.yml -f deploy/airflow/docker-compose.airflow.yml up -d --build
+
 down:
-	docker compose --profile llm down
+	docker compose -f docker-compose.yml -f deploy/airflow/docker-compose.airflow.yml --profile llm down
 
 evidence:           ## MLflow runs -> docs/submission/mlflow_runs.csv
 	$(PY) scripts/export_runs.py

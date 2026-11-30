@@ -2,10 +2,12 @@
 
   background   every DRIFT_INTERVAL_S: Evidently drift of the live prediction log vs the champion's
                reference -> Pushgateway (support_drift_*) -> Prometheus rule DriftDetected
-  POST /alerts        Alertmanager webhook; a firing DriftDetected starts a retrain (single flight + cooldown)
-  POST /retrain       manual trigger            (X-Admin-Token)
-  POST /rollback      champion <-> previous     (X-Admin-Token)
-  GET  /status        aliases, last drift result, last retrain report
+  POST /alerts        Alertmanager webhook; a firing DriftDetected starts a retrain (single flight + cooldown),
+                      or, when AIRFLOW_URL is set, triggers the `escalation_retrain` DAG instead
+  POST /retrain       start a run; ?promote=false leaves the gate to the caller   (X-Admin-Token)
+  POST /gate          champion-vs-challenger gate for a retrained version         (X-Admin-Token)
+  POST /rollback      champion <-> previous                                       (X-Admin-Token)
+  GET  /status        aliases, unseen batches, last drift result, last retrain report
   GET  /drift/report  latest Evidently HTML report
   GET  /metrics       support_retrain_* for Grafana
 Run: uvicorn src.worker:app --port 8100
@@ -31,7 +33,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from src import drift, promote
 from src.model import EscalationModel
-from src.retrain import fetch_version, retrain
+from src.retrain import fetch_version, gate, retrain
 from src.service.telemetry import configure_logging
 
 log = logging.getLogger("worker")
@@ -57,6 +59,11 @@ class WorkerSettings(BaseSettings):
     api_url: str = "http://localhost:8000"
     admin_token: str | None = None
     retrain_cooldown_s: int = 900      # alerts re-fire; don't retrain on the same drift every few minutes
+    # set when Airflow owns retraining (deploy/airflow): alerts become DAG runs instead of in-process runs
+    airflow_url: str | None = None
+    airflow_username: str = "airflow"
+    airflow_password: str = "airflow"
+    airflow_dag_id: str = "escalation_retrain"
     log_level: str = "INFO"
 
 
@@ -111,7 +118,7 @@ class Worker:
             time.sleep(self.s.drift_interval_s)
 
     # ------------------------------------------------------------------ retraining
-    def start_retrain(self, trigger: str) -> tuple[bool, str]:
+    def start_retrain(self, trigger: str, auto_promote: bool = True) -> tuple[bool, str]:
         # take the lock here (not in the thread) so two alerts arriving together can't both start a run
         if not self._job_lock.acquire(blocking=False):
             return False, "a retraining run is already in progress"
@@ -126,10 +133,10 @@ class Worker:
         if reason:
             self._job_lock.release()
             return False, reason
-        threading.Thread(target=self._retrain_job, args=(trigger,), daemon=True).start()
+        threading.Thread(target=self._retrain_job, args=(trigger, auto_promote), daemon=True).start()
         return True, "started"
 
-    def _retrain_job(self, trigger: str) -> None:
+    def _retrain_job(self, trigger: str, auto_promote: bool = True) -> None:
         """Runs with self._job_lock already held by start_retrain; releases it when done."""
         try:
             RETRAIN_RUNNING.set(1)
@@ -137,12 +144,13 @@ class Worker:
             try:
                 version, model_dir, _ = self.champion()
                 out = Path(self.s.work_dir) / time.strftime("%Y%m%d-%H%M%S")
-                report = retrain(model_dir, version, self.s.batches_dir, str(out), trigger=trigger)
-                RETRAINS.labels("promoted" if report["promoted"] else "rejected").inc()
+                report = retrain(model_dir, version, self.s.batches_dir, str(out), trigger=trigger,
+                                 auto_promote=auto_promote)
+                outcome = {True: "promoted", False: "rejected", None: "pending"}[report["promoted"]]
+                RETRAINS.labels(outcome).inc()
                 if report["promoted"]:
                     self.notify_api()
-                log.info("retrain finished", extra={"decision": "promoted" if report["promoted"] else "rejected",
-                                                    "model_version": f"v{report['version']}"})
+                log.info("retrain finished", extra={"decision": outcome, "model_version": f"v{report['version']}"})
             except Exception as e:
                 RETRAINS.labels("failed").inc()
                 report = {"error": f"{type(e).__name__}: {e}", "trigger": trigger}
@@ -161,6 +169,28 @@ class Worker:
         for mv in self.client.search_model_versions(f"name='{self.name}'"):
             used.update(b for b in (mv.tags or {}).get("batches", "").split(",") if b)
         return [f.name for f in sorted(Path(self.s.batches_dir).glob("*.parquet")) if f.name not in used]
+
+    def run_gate(self, version: str) -> tuple[bool, list[str]]:
+        tolerance = yaml.safe_load(open("params.yaml", encoding="utf-8"))["evaluate"]["tolerance"]
+        ok, reasons = gate(self.client, self.name, version, tolerance)
+        RETRAINS.labels("promoted" if ok else "rejected").inc()
+        if ok:
+            self.notify_api()
+        log.info("gate", extra={"decision": "promoted" if ok else "rejected", "model_version": f"v{version}"})
+        return ok, reasons
+
+    def trigger_airflow(self, conf: dict) -> str:
+        """Start a DAG run through the Airflow 3 REST API (JWT from /auth/token). Returns the run id."""
+        base = self.s.airflow_url.rstrip("/")
+        with httpx.Client(timeout=15) as c:
+            tok = c.post(f"{base}/auth/token", json={"username": self.s.airflow_username,
+                                                     "password": self.s.airflow_password})
+            tok.raise_for_status()
+            run = c.post(f"{base}/api/v2/dags/{self.s.airflow_dag_id}/dagRuns",
+                         headers={"Authorization": f"Bearer {tok.json()['access_token']}"},
+                         json={"logical_date": None, "conf": conf})
+            run.raise_for_status()
+        return run.json()["dag_run_id"]
 
     def notify_api(self) -> None:
         """Ask the API to pick up the new alias now (its poller would within RELOAD_INTERVAL_S anyway)."""
@@ -200,16 +230,37 @@ def alerts(body: Annotated[dict, Body()]):
     if not firing:
         log.info("alert webhook ignored", extra={"decision": f"received={received}"})
         return {"started": False, "reason": "no firing DriftDetected alert"}
+    if settings.airflow_url:
+        # Airflow owns retraining: hand the alert over; the DAG decides whether there is anything to train on
+        try:
+            run_id = app.state.worker.trigger_airflow({"trigger": "drift-alert"})
+        except Exception as e:
+            log.exception("airflow trigger failed")
+            raise HTTPException(502, f"could not trigger Airflow: {type(e).__name__}") from e
+        log.info("drift alert relayed to airflow", extra={"decision": run_id})
+        return {"started": True, "reason": f"airflow dag run {run_id}"}
     started, reason = app.state.worker.start_retrain("drift-alert")
     log.info("drift alert received", extra={"decision": reason})
     return {"started": started, "reason": reason}
 
 
 @app.post("/retrain")
-def manual_retrain(x_admin_token: Annotated[str | None, Header()] = None):
+def manual_retrain(x_admin_token: Annotated[str | None, Header()] = None, promote: bool = True,
+                   trigger: str = "manual"):
     require_admin(x_admin_token)
-    started, reason = app.state.worker.start_retrain("manual")
+    started, reason = app.state.worker.start_retrain(trigger[:40], auto_promote=promote)
     return {"started": started, "reason": reason}
+
+
+@app.post("/gate")
+def run_gate(version: Annotated[str, Body(embed=True)], x_admin_token: Annotated[str | None, Header()] = None):
+    require_admin(x_admin_token)
+    w = app.state.worker
+    if w._job_lock.locked():
+        raise HTTPException(409, "a retraining run is in progress")
+    promoted, reasons = w.run_gate(version)
+    return {"version": version, "promoted": promoted, "reasons": reasons,
+            "aliases": promote.status(w.client, w.name)}
 
 
 @app.post("/rollback")
@@ -225,6 +276,7 @@ def rollback(x_admin_token: Annotated[str | None, Header()] = None):
 def status():
     w = app.state.worker
     return {"aliases": promote.status(w.client, w.name), "retrain_running": w._job_lock.locked(),
+            "unseen_batches": w.unseen_batches(),
             "last_drift": w.last_drift, "last_retrain": w.last_retrain}
 
 

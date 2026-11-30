@@ -159,3 +159,76 @@ def test_single_flight_is_atomic(tmp_path):
     w = bare_worker(tmp_path, [], ["b1.parquet"])
     assert w.start_retrain("drift-alert")[0]
     assert w.start_retrain("drift-alert") == (False, "a retraining run is already in progress")
+
+
+# ---------------------------------------------------------------- gate step + Airflow relay (D43)
+class GateClient:
+    """Just enough of MlflowClient for retrain.gate: one champion (v1), one retrained version (v2)."""
+
+    def __init__(self, metrics):
+        from types import SimpleNamespace as NS
+        self.NS, self.metrics = NS, metrics
+        self.aliases, self.tags = {"champion": "1"}, {}
+
+    def get_model_version(self, name, version):
+        return self.NS(run_id="run-2", version=version, tags={})
+
+    def get_run(self, run_id):
+        return self.NS(data=self.NS(metrics=self.metrics))
+
+    def get_model_version_by_alias(self, name, alias):
+        if alias not in self.aliases:
+            raise KeyError(alias)
+        return self.NS(version=self.aliases[alias])
+
+    def set_registered_model_alias(self, name, alias, version):
+        self.aliases[alias] = version
+
+    def delete_registered_model_alias(self, name, alias):
+        self.aliases.pop(alias, None)
+
+    def set_model_version_tag(self, name, version, key, value):
+        self.tags[key] = value
+
+
+def retrain_run_metrics(chal_shifted_f1):
+    m = {}
+    for who, shifted in (("champion", 0.72), ("challenger", chal_shifted_f1)):
+        m |= {f"{who}_test_f1": 0.98, f"{who}_test_pr_auc": 0.99, f"{who}_test_intent_hit_at_1": 0.90,
+              f"{who}_shifted_f1": shifted}
+    return m
+
+
+def test_gate_promotes_a_better_challenger_from_logged_scores():
+    from src.retrain import gate
+    c = GateClient(retrain_run_metrics(0.85))
+    ok, _ = gate(c, "escalation-model", "2", 0.005)
+    assert ok and c.aliases["champion"] == "2" and c.aliases["previous"] == "1" and c.tags["promotion"] == "promoted"
+
+
+def test_gate_parks_a_challenger_that_does_not_help():
+    from src.retrain import gate
+    c = GateClient(retrain_run_metrics(0.70))
+    ok, _ = gate(c, "escalation-model", "2", 0.005)
+    assert not ok and c.aliases == {"champion": "1", "challenger": "2"} and c.tags["promotion"] == "rejected"
+
+
+def test_drift_alert_is_relayed_to_airflow(monkeypatch, tmp_path):
+    import httpx
+
+    from src import worker as worker_mod
+    calls = []
+
+    def handler(request):
+        calls.append((request.url.path, request.headers.get("authorization")))
+        if request.url.path == "/auth/token":
+            return httpx.Response(201, json={"access_token": "jwt"})
+        return httpx.Response(200, json={"dag_run_id": "manual__1"})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(worker_mod.httpx, "Client",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    w = bare_worker(tmp_path, [], [])
+    w.s = worker_mod.WorkerSettings(airflow_url="http://airflow:8080")
+    assert w.trigger_airflow({"trigger": "drift-alert"}) == "manual__1"
+    assert calls == [("/auth/token", None), ("/api/v2/dags/escalation_retrain/dagRuns", "Bearer jwt")]

@@ -1,0 +1,127 @@
+# Airflow as the retraining orchestrator, layered on the main stack:
+#   docker compose -f docker-compose.yml -f deploy/airflow/docker-compose.airflow.yml up -d     (make up-airflow)
+# UI: http://127.0.0.1:${AIRFLOW_PORT:-8088}  (user/password: AIRFLOW_USER / AIRFLOW_PASSWORD, default airflow/airflow)
+#
+# Based on the official Airflow 3.4.0 compose file, trimmed for one machine: LocalExecutor instead of
+# Celery (no Redis, no workers), no triggerer (no deferrable tasks), no example DAGs. The DAG only makes
+# HTTP calls to the trainer and API, so the stock image is used unchanged. ~1.5 GB RAM on top of the stack.
+# Paths are relative to the first compose file (the repo root).
+
+x-logging: &default-logging          # anchors don't cross compose files; same as the main stack
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:3.4.0
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@airflow-db/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"     # the closed loop should work out of the box
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-change-me-airflow-jwt}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # read by the DAG
+    TRAINER_URL: http://trainer:8100
+    API_URL: http://api:8000
+    ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me-admin}
+  volumes:
+    - ./deploy/airflow/dags:/opt/airflow/dags:ro
+    - airflow-logs:/opt/airflow/logs
+  user: "50000:0"
+  depends_on: &airflow-depends
+    airflow-db:
+      condition: service_healthy
+  logging: *default-logging
+
+services:
+  airflow-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+    logging: *default-logging
+
+  airflow-init:            # one-shot: migrate the metadata DB, create the UI user, fix log-volume ownership
+    <<: *airflow-common
+    user: "0:0"
+    entrypoint: /bin/bash
+    command: ["-c", "chown -R 50000:0 /opt/airflow/logs && exec /entrypoint airflow version"]
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_USER:-airflow}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_PASSWORD:-airflow}
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8088}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Airflow owns retraining now: the trainer relays DriftDetected alerts to the DAG instead of training
+  # on its own, and the DAG drives /retrain -> /gate -> verify -> rollback.
+  trainer:
+    environment:
+      AIRFLOW_URL: http://airflow-apiserver:8080
+      AIRFLOW_USERNAME: ${AIRFLOW_USER:-airflow}
+      AIRFLOW_PASSWORD: ${AIRFLOW_PASSWORD:-airflow}
+
+volumes:
+  airflow-db:
+  airflow-logs:

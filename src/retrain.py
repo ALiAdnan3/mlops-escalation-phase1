@@ -95,8 +95,36 @@ def score_both(model: EscalationModel, test: pd.DataFrame, shifted_test: pd.Data
     return {"test": evaluate_model(model, test)[0], "shifted": evaluate_model(model, shifted_test)[0]}
 
 
+def run_scores(client, run_id: str) -> tuple[dict, dict]:
+    """(challenger, champion) metrics a retrain run logged as `<who>_<split>_<metric>`."""
+    out: dict = {"challenger": {}, "champion": {}}
+    for key, value in client.get_run(run_id).data.metrics.items():
+        who, split, metric = key.split("_", 2)
+        if who in out:
+            out[who].setdefault(split, {})[metric] = value
+    return out["challenger"], out["champion"]
+
+
+def gate(client, name: str, version: str, tolerance: float) -> tuple[bool, list[str]]:
+    """Champion-vs-challenger decision for a retrained version, then promote it or park it as challenger.
+
+    Uses the scores the retrain run logged for *both* models on the same fixed test sets, so a
+    separate orchestrator step (Airflow) can run it later without re-scoring anything.
+    """
+    challenger, champion = run_scores(client, client.get_model_version(name, version).run_id)
+    ok, reasons = promote.decide(challenger, champion, tolerance)
+    if ok:
+        promote.promote(client, name, version)
+    else:
+        promote.set_alias(client, name, promote.CHALLENGER, version)
+    client.set_model_version_tag(name, version, "promotion", "promoted" if ok else "rejected")
+    return ok, reasons
+
+
 def retrain(champion_dir: str | Path, champion_version: str | None, batches_dir: str, out_dir: str,
-            trigger: str = "manual") -> dict:
+            trigger: str = "manual", auto_promote: bool = True) -> dict:
+    """Train + score + register a challenger. With auto_promote=False the gate is left to the caller
+    (the Airflow DAG runs it as its own task); the version is parked as challenger meanwhile."""
     params = yaml.safe_load(open("params.yaml", encoding="utf-8"))
     mcfg = params["mlflow"]
     processed = Path(params["train"]["splits_dir"])
@@ -139,12 +167,12 @@ def retrain(champion_dir: str | Path, champion_version: str | None, batches_dir:
     # the worker treats a batch as used once any version was trained on it (promoted or not)
     client.set_model_version_tag(name, version, "batches", ",".join(batch_files))
 
-    ok, reasons = promote.decide(chal_m, champ_m, params["evaluate"]["tolerance"])
-    if ok:
-        promote.promote(client, name, version)
+    if auto_promote:
+        ok, reasons = gate(client, name, version, params["evaluate"]["tolerance"])
     else:
         promote.set_alias(client, name, promote.CHALLENGER, version)
-    client.set_model_version_tag(name, version, "promotion", "promoted" if ok else "rejected")
+        client.set_model_version_tag(name, version, "promotion", "pending")
+        ok, reasons = None, ["gate pending (run by the orchestrator)"]
     return {"version": version, "promoted": ok, "reasons": reasons, "run_id": run_id, "trigger": trigger,
             "batches": batch_files, "champion_version": champion_version,
             "champion": {s: {k: round(champ_m[s][k], 4) for k in ("f1", "pr_auc", "intent_hit_at_1")} for s in champ_m},
