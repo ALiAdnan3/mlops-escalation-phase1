@@ -7,11 +7,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sklearn.linear_model import LogisticRegression
 
-from src.features import build_features, rank_kb, similarity
-from src.model import EscalationModel
-from src.service import main as service
-from src.service.model_store import ModelStore, parse_alias_uri
-from src.service.settings import get_settings
+from src.serving import main as service
+from src.serving.model_store import ModelStore, parse_alias_uri
+from src.serving.settings import get_settings
+from src.training.features import build_features, rank_kb, similarity
+from src.training.model import EscalationModel
 from tests.test_features import fake_embedder
 
 

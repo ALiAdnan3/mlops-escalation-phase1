@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from src.labels import add_labels, check_against_schema, intent_to_rule, load_label_config
+from src.data.labels import add_labels, check_against_schema, intent_to_rule, load_label_config
 
 CFG = load_label_config()
 SCHEMA_INTENTS = list(yaml.safe_load(open("configs/schema.yaml", encoding="utf-8"))["intents"])

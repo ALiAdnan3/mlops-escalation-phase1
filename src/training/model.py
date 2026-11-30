@@ -21,7 +21,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from src.features import SCALAR_FEATURES, Embedder, EmbeddingSpec, build_features, rank_kb, similarity
+from src.training.features import SCALAR_FEATURES, Embedder, EmbeddingSpec, build_features, rank_kb, similarity
 
 MAX_EXPLAIN_WORDS = 40      # occlusion costs one embedding per word; Bitext queries are ~10 words
 

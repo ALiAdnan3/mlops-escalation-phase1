@@ -35,7 +35,7 @@ logs/
 # Copied from main before `dvc repro` (production benchmark for the eval gate)
 reports/production_benchmark.json
 
-# Simulated labelled batches (regenerate with `python -m src.simulate batch`); models built by retraining
+# Simulated labelled batches (regenerate with `python -m src.monitoring.simulate batch`); models built by retraining
 data/new_batches/*.parquet
 models/challenger/
 models/retrain/

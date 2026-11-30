@@ -17,8 +17,8 @@ import pytest
 import yaml
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from src.labels import add_labels, load_label_config, out_of_kb_intents
-from src.split import OUT_COLUMNS, SPLITS, build_splits, normalise
+from src.data.labels import add_labels, load_label_config, out_of_kb_intents
+from src.data.split import OUT_COLUMNS, SPLITS, build_splits, normalise
 
 PARAMS = yaml.safe_load(open("params.yaml", encoding="utf-8"))
 CFG = PARAMS["split"]

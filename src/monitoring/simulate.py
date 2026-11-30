@@ -14,8 +14,8 @@ Used in three places:
   send_traffic() replays shifted (or clean) queries against the live API to trigger the drift alert.
 
 CLI:
-  python -m src.simulate batch   [--n 3000] [--out data/new_batches]
-  python -m src.simulate traffic [--n 300] [--clean] [--url http://localhost:8000]
+  python -m src.monitoring.simulate batch   [--n 3000] [--out data/new_batches]
+  python -m src.monitoring.simulate traffic [--n 300] [--clean] [--url http://localhost:8000]
 """
 from __future__ import annotations
 

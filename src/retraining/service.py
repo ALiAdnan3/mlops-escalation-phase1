@@ -10,7 +10,7 @@
   GET  /status        aliases, unseen batches, last drift result, last retrain report
   GET  /drift/report  latest Evidently HTML report
   GET  /metrics       support_retrain_* for Grafana
-Run: uvicorn src.worker:app --port 8100
+Run: uvicorn src.retraining.service:app --port 8100
 """
 from __future__ import annotations
 
@@ -31,10 +31,11 @@ from fastapi.responses import FileResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from src import drift, promote
-from src.model import EscalationModel
-from src.retrain import fetch_version, gate, retrain
-from src.service.telemetry import configure_logging
+from src.common.logs import configure_logging
+from src.monitoring import drift
+from src.registry import promote
+from src.retraining.retrain import fetch_version, gate, retrain
+from src.training.model import EscalationModel
 
 log = logging.getLogger("worker")
 

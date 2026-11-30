@@ -9,9 +9,9 @@ extend-exclude = [".venv", "mlruns", "data"]
 select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-# Pre-existing A/B code: unused loop variables in groupby loops. Left alone because editing src/kb.py
+# Pre-existing A/B code: unused loop variables in groupby loops. Left alone because editing src/data/kb.py
 # would invalidate the build_kb stage hash for a cosmetic change.
-"src/kb.py" = ["B007"]
+"src/data/kb.py" = ["B007"]
 "tests/test_split.py" = ["B007"]
 "tests/*" = ["E501"]
 

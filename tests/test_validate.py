@@ -1,6 +1,7 @@
 ﻿"""Validation gate tests: the good fixture passes; each deliberately corrupted copy fails with a clear message."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +11,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from src.validate import add_row_id, validate_df
+from src.data.validate import add_row_id, validate_df
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "good_sample.csv"
@@ -142,7 +143,9 @@ def test_stage_exits_nonzero_on_bad_file(tmp_path, good):
     )
     (tmp_path / "params.yaml").write_text(yaml.safe_dump(params), encoding="utf-8")
 
-    proc = subprocess.run([sys.executable, str(ROOT / "src" / "validate.py")], cwd=tmp_path,
+    # run the stage like DVC does (python -m), from a directory holding only the test params
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    proc = subprocess.run([sys.executable, "-m", "src.data.validate"], cwd=tmp_path, env=env,
                           capture_output=True, text=True)
     assert proc.returncode != 0
     assert "FAILED" in proc.stderr and "intent" in proc.stderr

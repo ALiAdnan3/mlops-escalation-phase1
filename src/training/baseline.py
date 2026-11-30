@@ -10,7 +10,7 @@ Escalation: escalate if the normalised query matches `keyword_regex` (explicit h
             scored once with that tau.
 Outputs   : reports/baseline_metrics.json (DVC metrics) and an MLflow run `baseline-bm25`.
 
-MLflow target: see src/tracking.py (DagsHub with credentials, otherwise local sqlite:///mlflow.db).
+MLflow target: see src/common/tracking.py (DagsHub with credentials, otherwise local sqlite:///mlflow.db).
 """
 from __future__ import annotations
 
@@ -24,9 +24,9 @@ import pandas as pd
 import yaml
 from rank_bm25 import BM25Okapi
 
-from src.metrics import escalation_metrics, first_hit_ranks, recall_by_rule, retrieval_metrics
-from src.split import normalise
-from src.tracking import data_version, flatten, git_sha, setup_mlflow
+from src.common.tracking import data_version, flatten, git_sha, setup_mlflow
+from src.data.split import normalise
+from src.training.metrics import escalation_metrics, first_hit_ranks, recall_by_rule, retrieval_metrics
 
 SPLITS_SCORED = ("val", "test")
 

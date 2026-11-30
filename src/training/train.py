@@ -23,10 +23,10 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from src.features import Embedder, EmbeddingSpec, build_features, rank_kb, similarity
-from src.metrics import escalation_metrics, first_hit_ranks, recall_by_rule, retrieval_metrics
-from src.model import EscalationModel
-from src.tracking import data_version, flatten, git_sha, setup_mlflow
+from src.common.tracking import data_version, flatten, git_sha, setup_mlflow
+from src.training.features import Embedder, EmbeddingSpec, build_features, rank_kb, similarity
+from src.training.metrics import escalation_metrics, first_hit_ranks, recall_by_rule, retrieval_metrics
+from src.training.model import EscalationModel
 
 
 def make_classifier(name: str, hp: dict, seed: int):

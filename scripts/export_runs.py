@@ -8,7 +8,7 @@ import mlflow
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.tracking import setup_mlflow  # noqa: E402  (needs the repo root on sys.path first)
+from src.common.tracking import setup_mlflow  # noqa: E402  (needs the repo root on sys.path first)
 
 
 def main() -> int:

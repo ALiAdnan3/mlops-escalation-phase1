@@ -7,7 +7,7 @@
   POST /admin/reload     re-check the registry alias now (X-Admin-Token); the poller does it every 30s
   GET  /healthz /readyz  liveness (process up) / readiness (model loaded)
   GET  /metrics          Prometheus
-Run: uvicorn src.service.main:app --port 8000
+Run: uvicorn src.serving.main:app --port 8000
 """
 from __future__ import annotations
 
@@ -26,10 +26,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel, Field
 
-from src.service.llm import PROMPT_VERSION, write_answer
-from src.service.model_store import ModelStore
-from src.service.settings import Settings, get_settings
-from src.service.telemetry import ANSWERS, PredictionLog, configure_logging, record_decision
+from src.common.logs import configure_logging
+from src.serving.llm import PROMPT_VERSION, write_answer
+from src.serving.model_store import ModelStore
+from src.serving.settings import Settings, get_settings
+from src.serving.telemetry import ANSWERS, PredictionLog, record_decision
 
 log = logging.getLogger("api")
 STATIC = Path(__file__).parent / "static"

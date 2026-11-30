@@ -15,8 +15,8 @@ import time
 import httpx
 from langsmith import traceable
 
-from src.service.settings import Settings
-from src.service.telemetry import LLM_LATENCY, LLM_REQUESTS
+from src.serving.settings import Settings
+from src.serving.telemetry import LLM_LATENCY, LLM_REQUESTS
 
 log = logging.getLogger("llm")
 

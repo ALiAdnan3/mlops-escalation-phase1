@@ -11,7 +11,7 @@ strictly better there. That second rule is what makes retraining after drift wor
 
 Each version carries its metrics as tags (test_f1, ..., shifted_f1), so the decision needs no re-scoring.
 
-CLI:  python -m src.promote status | rollback | promote <version>
+CLI:  python -m src.registry.promote status | rollback | promote <version>
 """
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def main(argv: list[str]) -> int:
     import mlflow
     import yaml
 
-    from src.tracking import setup_mlflow
+    from src.common.tracking import setup_mlflow
 
     params = yaml.safe_load(open("params.yaml", encoding="utf-8"))["mlflow"]
     setup_mlflow(params["tracking_uri"], params["experiment"])

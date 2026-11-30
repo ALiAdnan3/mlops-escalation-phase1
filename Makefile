@@ -24,7 +24,7 @@ reproduce-check:
 	$(PY) scripts/reproduce_check.py
 
 serve:              ## API on http://localhost:8000 (docs at /docs)
-	uvicorn src.service.main:app --host 0.0.0.0 --port 8000
+	uvicorn src.serving.main:app --host 0.0.0.0 --port 8000
 
 up:                 ## API + Prometheus + Grafana + Loki + Alloy + Alertmanager + Pushgateway
 	docker compose up -d --build

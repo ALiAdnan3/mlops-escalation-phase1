@@ -52,7 +52,7 @@ USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"
-CMD ["uvicorn", "src.service.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["uvicorn", "src.serving.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
 
 # ---------------------------------------------------------------- trainer
 FROM base AS trainer
@@ -69,4 +69,4 @@ RUN mkdir -p data/new_batches models/retrain reports/drift .cache logs \
     && chown -R app:app data/new_batches models/retrain reports .cache logs
 USER 10001
 EXPOSE 8100
-CMD ["uvicorn", "src.worker:app", "--host", "0.0.0.0", "--port", "8100"]
+CMD ["uvicorn", "src.retraining.service:app", "--host", "0.0.0.0", "--port", "8100"]

@@ -20,9 +20,9 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src.metrics import escalation_metrics, first_hit_ranks, recall_by_rule, retrieval_metrics
-from src.model import EscalationModel
-from src.tracking import file_md5, setup_mlflow
+from src.common.tracking import file_md5, setup_mlflow
+from src.training.metrics import escalation_metrics, first_hit_ranks, recall_by_rule, retrieval_metrics
+from src.training.model import EscalationModel
 
 GATED_METRICS = ("f1", "pr_auc", "intent_hit_at_1")
 

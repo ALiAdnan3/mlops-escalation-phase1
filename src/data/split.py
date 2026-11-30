@@ -36,7 +36,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from src.labels import add_labels, check_against_schema, load_label_config
+from src.data.labels import add_labels, check_against_schema, load_label_config
 
 SPLITS = ("train", "val", "test")
 OUT_COLUMNS = ["row_id", "query", "intent", "category", "group_id", "label_escalate", "label_rule"]

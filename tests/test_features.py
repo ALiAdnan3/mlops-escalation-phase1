@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
-from src.features import Embedder, EmbeddingSpec, build_features, rank_kb, scalar_features, similarity
-from src.model import EscalationModel
+from src.training.features import Embedder, EmbeddingSpec, build_features, rank_kb, scalar_features, similarity
+from src.training.model import EscalationModel
 
 SPEC = EmbeddingSpec("fake/model", "0" * 40)
 

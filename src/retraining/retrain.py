@@ -10,7 +10,7 @@ Steps (each one logged in a single MLflow run `retrain-<timestamp>`):
   5. register the challenger as a new version and apply src/promote.decide: promote (alias champion,
      old champion -> previous) or park it as challenger. The API follows the alias by itself.
 
-Run by the trainer service on a DriftDetected alert, or by hand: python -m src.retrain
+Run by the trainer service on a DriftDetected alert, or by hand: python -m src.retraining.retrain
 """
 from __future__ import annotations
 
@@ -23,15 +23,15 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from src import promote
-from src.evaluate import evaluate_model
-from src.features import Embedder, build_features, rank_kb, similarity
-from src.labels import add_labels, load_label_config
-from src.model import EscalationModel
-from src.register import log_and_register
-from src.simulate import shifted_split
-from src.tracking import data_version, git_sha, setup_mlflow
-from src.train import make_classifier, tune_threshold
+from src.common.tracking import data_version, git_sha, setup_mlflow
+from src.data.labels import add_labels, load_label_config
+from src.monitoring.simulate import shifted_split
+from src.registry import promote
+from src.registry.register import log_and_register
+from src.training.evaluate import evaluate_model
+from src.training.features import Embedder, build_features, rank_kb, similarity
+from src.training.model import EscalationModel
+from src.training.train import make_classifier, tune_threshold
 
 BATCH_COLUMNS = ["query", "intent", "label_escalate", "label_rule"]
 
@@ -182,7 +182,7 @@ def retrain(champion_dir: str | Path, champion_version: str | None, batches_dir:
 
 def fetch_version(name: str, version: str) -> Path:
     """Download a registered version and return its EscalationModel directory."""
-    from src.service.model_store import find_model_dir
+    from src.serving.model_store import find_model_dir
 
     return find_model_dir(Path(mlflow.artifacts.download_artifacts(artifact_uri=f"models:/{name}/{version}")))
 

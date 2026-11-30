@@ -57,7 +57,7 @@ docker run --rm escalation-reproduce
 
 ## Validation gate (`validate` stage)
 
-`src/validate.py` runs a Pandera schema and exits non-zero on any failure, so `dvc repro` stops before
+`src/data/validate.py` runs a Pandera schema and exits non-zero on any failure, so `dvc repro` stops before
 training. It always writes `reports/validation.json` (pass/fail, each failed rule with examples, dataset stats).
 
 | Rule | Check |
@@ -82,7 +82,7 @@ and asserts each fails with a clear message, and that the stage exits non-zero w
 R1 human/complaint (`contact_human_agent`, `complaint`), R2 high-risk (`payment_issue`, `delete_account`),
 R3 out of KB (`switch_account`, `newsletter_subscription`, `review`), R0 everything else. Positive rate 26.0%.
 
-**Split** (`split` stage, `src/split.py`). Bitext queries are templated, so near-identical twins exist
+**Split** (`split` stage, `src/data/split.py`). Bitext queries are templated, so near-identical twins exist
 ("i want assistance canceling order" / "i need assistance canceling order"); a random row split would leak
 15.5% of test queries as exact copies of train queries. Instead:
 1. normalise queries (lowercase, drop `{{placeholders}}`, digits, punctuation);
@@ -91,16 +91,16 @@ R3 out of KB (`switch_account`, `newsletter_subscription`, `review`), R0 everyth
 3. assign whole groups to train/val/test (70/15/15) with a greedy per-intent fill, so every intent and the
    positive rate (26.0%) are balanced in every split.
 
-**KB** (`build_kb` stage, `src/kb.py`): response texts of **train rows only**, R3 intents removed (so those
+**KB** (`build_kb` stage, `src/data/kb.py`): response texts of **train rows only**, R3 intents removed (so those
 queries have no answer and should escalate), de-duplicated, capped at 50 per intent: 1,200 entries.
 
 **Leakage evidence** (`pytest tests/test_split.py`): no `group_id` shared across splits; no identical
 normalised query across splits; no same-intent pair with similarity >= 0.85 across splits; every KB entry is a
 train row; no R3 intent in the KB; labels equal the YAML rules; balanced shares; same seed gives identical files.
 
-**Baseline, run #0** (`baseline` stage, `src/baseline.py`): BM25 over the KB; escalate if the query contains
+**Baseline, run #0** (`baseline` stage, `src/training/baseline.py`): BM25 over the KB; escalate if the query contains
 an explicit human/complaint keyword or the top-1 BM25 score per query token is below tau (tuned on val only).
-Metrics (shared code in `src/metrics.py`): intent_hit_at_1/5 and MRR on in-KB queries; escalation precision,
+Metrics (shared code in `src/training/metrics.py`): intent_hit_at_1/5 and MRR on in-KB queries; escalation precision,
 recall, F1, PR-AUC on all queries. Written to `reports/baseline_metrics.json` and logged to MLflow as `baseline-bm25`.
 
 **MLflow credentials.** Runs go to DagsHub when `DAGSHUB_USERNAME` and `DAGSHUB_TOKEN` are set (environment or
@@ -141,7 +141,7 @@ Graders do not need DagsHub access: `dvc repro` regenerates all data from the pi
 
 ## Primary model, tracking and registry (Member C)
 
-**Features** (`src/features.py`): queries and KB answers are embedded with a sentence-transformers model
+**Features** (`src/training/features.py`): queries and KB answers are embedded with a sentence-transformers model
 pinned to an HF commit (`params.yaml → features.embedders`), L2-normalised, exact cosine top-k in numpy
 (1,200 KB entries, so no vector DB). Per query: top-1 score, top-1 minus top-2, mean top-k, top-k intent
 agreement, query length, plus the query embedding. Retrieval scores alone can't catch R1/R2 (a complaint
@@ -162,7 +162,7 @@ applies if it was measured on the same test file (md5). Outputs: `reports/candid
 
 **Registry** (`register` stage): the model directory is logged as an MLflow pyfunc (signature + input
 example), registered as `escalation-model`, tagged with data_version, git SHA and test metrics, and given
-the alias `champion` if it passes the champion/challenger policy (`src/promote.py`). Otherwise it gets
+the alias `champion` if it passes the champion/challenger policy (`src/registry/promote.py`). Otherwise it gets
 `challenger`. MLflow deprecated stages in favour of aliases. The stage reloads
 `models:/escalation-model@champion` and predicts as a final check.
 
@@ -207,11 +207,11 @@ API prediction log ──► trainer drift job (Evidently, every 60 s) ──►
 MLflow registry ◄── promote / reject ◄── challenger vs champion ◄── retrain ◄── Alertmanager webhook
 ```
 
-1. **Drift:** `python -m src.simulate traffic --url http://localhost:8000` replays test queries rewritten as
+1. **Drift:** `python -m src.monitoring.simulate traffic --url http://localhost:8000` replays test queries rewritten as
    a new SMS-style channel (chat-speak, typos, no placeholders). Evidently compares the last 200
    predictions (retrieval features + predicted probability) with the champion's reference;
    `support_drift_share` goes past 0.5, `DriftDetected` fires, and Alertmanager calls the trainer.
-2. **New data:** `python -m src.simulate batch` writes a labelled batch from the new channel to
+2. **New data:** `python -m src.monitoring.simulate batch` writes a labelled batch from the new channel to
    `data/new_batches/` (labels follow from the intent). Retraining refuses batches that fail validation, and a
    drift alert only starts a retrain when there is a batch the champion hasn't been trained on yet.
 3. **Retrain:** the champion's config is refit on train + batches, the threshold re-tuned on val + shifted
@@ -220,7 +220,7 @@ MLflow registry ◄── promote / reject ◄── challenger vs champion ◄�
 4. **Promote or reject:** promoted only if no clean-test metric drops more than 0.005 *and* shifted F1
    improves. The old champion keeps the alias `previous`.
 5. **Rollback:** `curl -X POST -H "X-Admin-Token: $ADMIN_TOKEN" localhost:8100/rollback` (or
-   `python -m src.promote rollback`) swaps `champion` and `previous`. The API follows within 30 s.
+   `python -m src.registry.promote rollback`) swaps `champion` and `previous`. The API follows within 30 s.
 
 Trainer status: `GET localhost:8100/status`; latest Evidently report: `GET localhost:8100/drift/report`.
 Step-by-step demo script: [docs/demo.md](docs/demo.md).
@@ -261,8 +261,8 @@ configs/schema.yaml             frozen intents/categories (A)
 configs/labels.yaml             frozen escalation rules R0-R3 (B)
 params.yaml                     one section per owner; global seed = 42
 src/                            one script per pipeline stage + model.py, promote.py, drift.py, retrain.py
-src/service/                    FastAPI app, UI (static/index.html), telemetry, model store, LLM writer
-src/worker.py                   trainer service (drift loop, retraining, rollback)
+src/serving/                    FastAPI app, UI (static/index.html), telemetry, model store, LLM writer
+src/retraining/service.py                   trainer service (drift loop, retraining, rollback)
 scripts/                        reproduce_check.py, export_runs.py
 deploy/compose/ deploy/k8s/ deploy/cloud/   observability configs, Kubernetes manifests, VM runbook
 tests/                          schema, leakage, label, features, service, closed-loop tests

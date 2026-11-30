@@ -107,7 +107,7 @@ measurable, which matches the Phase 1 note that LLM self-confidence is out of sc
 
 ```
 src/                 pipeline stages (existing) + tracking.py, features.py, train.py, evaluate.py, register.py
-src/service/         **FastAPI app: main.py, schemas.py, settings.py, agent.py, tools.py, telemetry.py**
+src/serving/         **FastAPI app: main.py, schemas.py, settings.py, agent.py, tools.py, telemetry.py**
 scripts/             **reproduce_check.py, export_runs.py, promote.py**
 models/              **champion artifact (DVC output, git-ignored)**
 deploy/compose/      **prometheus/, grafana/, loki/, alloy/, alertmanager/ configs**
@@ -120,7 +120,7 @@ Dockerfile  docker-compose.yml  Makefile  pyproject.toml (tool config only)
 
 | Item | Value |
 | --- | --- |
-| App | `src.service.main:app`, port **8000** |
+| App | `src.serving.main:app`, port **8000** |
 | Endpoints | `POST /v1/escalation` `{"query": str}` -> `{escalate, probability, threshold, top_matches:[{kb_id,intent,score,text}], model_version}`; `POST /v1/chat` `{"query": str, "session_id"?: str}` -> `{answer, escalated, source: "llm"\|"extractive"\|"handoff", ticket_id?, tool_calls:[...], model_version, request_id}`; `GET /healthz` (process up), `GET /readyz` (model loaded), `GET /metrics` |
 | Dockerfile | one root `Dockerfile`, two targets: `reproduce` (runs `make reproduce`) and `serve` (uvicorn, non-root uid 10001, `HEALTHCHECK` on `/healthz`) |
 | Image | local `escalation-api:dev`; release `ghcr.io/<owner>/mlops-escalation-phase1:<tag>` |
@@ -215,8 +215,8 @@ Format: decision, alternatives considered, why. "Frozen" means it came from the 
 
 | Change | Files | Effect on others |
 | --- | --- | --- |
-| Move MLflow/provenance helpers (`load_dotenv`, `resolve_tracking_uri`, `git_sha`, `data_version`, `flatten`) from `baseline.py` into `src/tracking.py`; the baseline imports them | `src/baseline.py`, new `src/tracking.py` | No behaviour change. The brief planned this ("C will merge logging into a shared helper"). The baseline's dvc hash changes, so it reruns once; metrics must come out identical (checked). |
-| Accept `DAGSHUB_USER_TOKEN` (doc name) as well as `DAGSHUB_TOKEN` (code name) | `src/tracking.py` | Both work. |
+| Move MLflow/provenance helpers (`load_dotenv`, `resolve_tracking_uri`, `git_sha`, `data_version`, `flatten`) from `baseline.py` into `src/common/tracking.py`; the baseline imports them | `src/training/baseline.py`, new `src/common/tracking.py` | No behaviour change. The brief planned this ("C will merge logging into a shared helper"). The baseline's dvc hash changes, so it reruns once; metrics must come out identical (checked). |
+| Accept `DAGSHUB_USER_TOKEN` (doc name) as well as `DAGSHUB_TOKEN` (code name) | `src/common/tracking.py` | Both work. |
 | Fill `train`/`evaluate`/`register` in `dvc.yaml` and `params.yaml` | `dvc.yaml`, `params.yaml` | Uses C's placeholders only. |
 | Add dependencies; split runtime deps into `requirements-serve.txt` for a slim image | `requirements*.txt`, `requirements.lock` | `pip install -r requirements.lock` still installs everything. |
 | README: model, reproduce, serve, deploy sections | `README.md` | Additive. |
@@ -230,7 +230,7 @@ Nothing in A's or B's logic (ingest, validate, labels, split, kb, metrics) chang
 | Doc says | We do | Reason |
 | --- | --- | --- |
 | Local fallback `file:./mlruns` | `sqlite:///mlflow.db` | Already shipped by B; registry + aliases; file store being phased out (D11). |
-| `src/evaluate.py` holds metric functions | Metrics stay in B's `src/metrics.py`; `evaluate.py` is the stage | Metrics already exist and both models must use the same code. |
+| `src/training/evaluate.py` holds metric functions | Metrics stay in B's `src/training/metrics.py`; `evaluate.py` is the stage | Metrics already exist and both models must use the same code. |
 | `intent_hit@1` | `intent_hit_at_1` | MLflow metric names can't contain `@` (already B's convention). |
 
 ---
@@ -245,11 +245,11 @@ check against acceptance criteria, update section 9). One local commit per modul
 | # | Module | Acceptance criteria |
 | --- | --- | --- |
 | M0 | Tooling: `pyproject.toml` (ruff), `.pre-commit-config.yaml`, `Makefile`, `.env.example` update, git-ignore `models/` cache + `.cache/` | `ruff check` clean on new code; existing 40 tests still pass |
-| M1 | `src/tracking.py` + baseline refactor | Baseline metrics byte-identical after `dvc repro baseline`; unit tests for `data_version` + tracking-URI resolution |
-| M2 | `src/features.py`: pinned embedding models, cosine top-k, retrieval + query features, disk cache | Unit tests on the 54-row fixture; same shape and values on rerun |
-| M3 | `src/train.py`: grid (2 embedders x LR/HGB x small hyperparams, about 8 to 12 runs), each a run named `train-<model>-<desc>`, champion selected on val F1, saved to `models/champion/` | At least one run beats the baseline's val F1; all runs logged with params, `data_version`, seed, git SHA |
-| M4 | `src/evaluate.py`: test once, comparison table vs `baseline-bm25`, confusion matrix + PR curve PNGs, `reports/registered_metrics.json`, gate (D8) | Gate passes; artifacts logged |
-| M5 | `src/register.py`: pyfunc model with signature + input example, `escalation-model` + alias `champion`, load-and-predict check | `mlflow.pyfunc.load_model("models:/escalation-model@champion")` predicts |
+| M1 | `src/common/tracking.py` + baseline refactor | Baseline metrics byte-identical after `dvc repro baseline`; unit tests for `data_version` + tracking-URI resolution |
+| M2 | `src/training/features.py`: pinned embedding models, cosine top-k, retrieval + query features, disk cache | Unit tests on the 54-row fixture; same shape and values on rerun |
+| M3 | `src/training/train.py`: grid (2 embedders x LR/HGB x small hyperparams, about 8 to 12 runs), each a run named `train-<model>-<desc>`, champion selected on val F1, saved to `models/champion/` | At least one run beats the baseline's val F1; all runs logged with params, `data_version`, seed, git SHA |
+| M4 | `src/training/evaluate.py`: test once, comparison table vs `baseline-bm25`, confusion matrix + PR curve PNGs, `reports/registered_metrics.json`, gate (D8) | Gate passes; artifacts logged |
+| M5 | `src/registry/register.py`: pyfunc model with signature + input example, `escalation-model` + alias `champion`, load-and-predict check | `mlflow.pyfunc.load_model("models:/escalation-model@champion")` predicts |
 | M6 | `Dockerfile` (reproduce image), `make reproduce` / `reproduce-check`, `scripts/export_runs.py` (CSV), README | Docker build and run reproduce metrics within 1e-3 locally |
 
 ### Final project
@@ -311,7 +311,7 @@ default). **Traces:** LangSmith for agent/LLM steps when enabled.
 | --- | --- | --- |
 | 2026-11-30 | setup | `rough-dev` created from `main` (a96b9d6). 40 tests pass, DVC up to date. Plan written. |
 | 2026-11-30 | M0 | ruff config, Makefile, pre-commit, `.env.example`, interface contract. Existing code lint-clean (one per-file ignore for B's `kb.py`, to avoid a cosmetic stage-hash change). |
-| 2026-11-30 | M1 | `src/tracking.py`; baseline refactored onto it. `dvc repro baseline`: metrics **byte-identical**. |
+| 2026-11-30 | M1 | `src/common/tracking.py`; baseline refactored onto it. `dvc repro baseline`: metrics **byte-identical**. |
 | 2026-11-30 | M2 | features + `EscalationModel` artifact; 8 unit tests with a fake encoder. |
 | 2026-11-30 | M3 | 16-run sweep logged to MLflow. Champion `train-hgb-bge-small-k5` val F1 **0.979** (baseline 0.440). bge-small beat MiniLM in all 8 paired configs, matching the MTEB research. |
 | 2026-11-30 | M4 | Test scored once: F1 **0.981**, PR-AUC 0.999, hit@1 0.903 (baseline 0.463 / 0.554 / 0.723). Gate passed. |

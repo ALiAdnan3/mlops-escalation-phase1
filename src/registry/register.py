@@ -3,7 +3,7 @@
 - logs the EscalationModel directory as a pyfunc (signature + input example) on its training run,
   registered as `escalation-model` (a new version every time);
 - tags the version with data_version, git SHA and its test metrics;
-- applies the champion/challenger policy (src/promote.py): the first version, or one that is not worse
+- applies the champion/challenger policy (src/registry/promote.py): the first version, or one that is not worse
   than the current champion on the fixed test set, gets the alias `champion`; otherwise `challenger`;
 - reloads `models:/escalation-model@<alias>` and predicts, to prove the registered artifact works;
 - writes reports/registered_metrics.json, which becomes the production benchmark once committed to main.
@@ -21,10 +21,10 @@ import pandas as pd
 import yaml
 from mlflow.models import infer_signature
 
-from src import promote
-from src.model import EscalationModel
-from src.pyfunc import EscalationPyfunc, to_frame
-from src.tracking import setup_mlflow
+from src.common.tracking import setup_mlflow
+from src.registry import promote
+from src.training.model import EscalationModel
+from src.training.pyfunc import EscalationPyfunc, to_frame
 
 EXAMPLE_QUERIES = ["i want to speak with a human agent", "how can i track my order"]
 SERVE_PACKAGES = ["sentence-transformers", "torch", "scikit-learn", "pandas", "pyarrow", "numpy", "joblib"]

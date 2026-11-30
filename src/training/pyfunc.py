@@ -12,7 +12,7 @@ import pandas as pd
 
 class EscalationPyfunc(mlflow.pyfunc.PythonModel):
     def load_context(self, context):
-        from src.model import EscalationModel
+        from src.training.model import EscalationModel
 
         self.model = EscalationModel.load(context.artifacts["model_dir"])
 

@@ -17,13 +17,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.features import SCALAR_FEATURES
+from src.training.features import SCALAR_FEATURES
 
 COLUMNS = [*SCALAR_FEATURES, "probability"]
 
 
 def reference_frame(model, val: pd.DataFrame) -> pd.DataFrame:
-    from src.simulate import shifted_split
+    from src.monitoring.simulate import shifted_split
 
     df = val
     if model.meta.get("reference") == "val+shifted":

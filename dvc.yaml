@@ -3,18 +3,18 @@
 # section 2 of the work-division doc). Commit dvc.lock together with the code change that produced it.
 stages:
   ingest:                                   # Member A
-    cmd: python src/ingest.py
+    cmd: python -m src.data.ingest
     deps:
-      - src/ingest.py
+      - src/data/ingest.py
     params:
       - ingest
     outs:
       - data/raw/bitext.parquet
 
   validate:                                 # Member A
-    cmd: python src/validate.py
+    cmd: python -m src.data.validate
     deps:
-      - src/validate.py
+      - src/data/validate.py
       - configs/schema.yaml
       - data/raw/bitext.parquet
     params:
@@ -25,11 +25,11 @@ stages:
           cache: false
 
   split:                                    # Member B
-    # run as a module (-m) so `from src.labels import ...` resolves from the repo root
-    cmd: python -m src.split
+    # run as a module (-m) so `from src.data.labels import ...` resolves from the repo root
+    cmd: python -m src.data.split
     deps:
-      - src/split.py
-      - src/labels.py
+      - src/data/split.py
+      - src/data/labels.py
       - configs/labels.yaml
       - configs/schema.yaml
       - data/interim/validated.parquet
@@ -44,10 +44,10 @@ stages:
           cache: false
 
   build_kb:                                 # Member B
-    cmd: python -m src.kb
+    cmd: python -m src.data.kb
     deps:
-      - src/kb.py
-      - src/labels.py
+      - src/data/kb.py
+      - src/data/labels.py
       - configs/labels.yaml
       - data/processed/train.parquet
       - data/interim/validated.parquet
@@ -58,12 +58,12 @@ stages:
       - data/processed/kb.parquet
 
   baseline:                                 # Member B (logs MLflow run `baseline-bm25`)
-    cmd: python -m src.baseline
+    cmd: python -m src.training.baseline
     deps:
-      - src/baseline.py
-      - src/metrics.py
-      - src/split.py
-      - src/tracking.py
+      - src/training/baseline.py
+      - src/training/metrics.py
+      - src/data/split.py
+      - src/common/tracking.py
       - data/processed/train.parquet
       - data/processed/val.parquet
       - data/processed/test.parquet
@@ -76,13 +76,13 @@ stages:
           cache: false
 
   train:                                    # Member C (one MLflow run per grid config)
-    cmd: python -m src.train
+    cmd: python -m src.training.train
     deps:
-      - src/train.py
-      - src/features.py
-      - src/model.py
-      - src/metrics.py
-      - src/tracking.py
+      - src/training/train.py
+      - src/training/features.py
+      - src/training/model.py
+      - src/training/metrics.py
+      - src/common/tracking.py
       - data/processed/train.parquet
       - data/processed/val.parquet
       - data/processed/test.parquet       # only hashed into data_version, never read for training
@@ -98,12 +98,12 @@ stages:
           cache: false
 
   evaluate:                                 # Member C (test scored once; non-zero exit = gate failed)
-    cmd: python -m src.evaluate
+    cmd: python -m src.training.evaluate
     deps:
-      - src/evaluate.py
-      - src/model.py
-      - src/features.py
-      - src/metrics.py
+      - src/training/evaluate.py
+      - src/training/model.py
+      - src/training/features.py
+      - src/training/metrics.py
       - models/champion
       - data/processed/val.parquet
       - data/processed/test.parquet
@@ -121,10 +121,10 @@ stages:
           cache: false
 
   register:                                 # Member C (escalation-model + alias champion)
-    cmd: python -m src.register
+    cmd: python -m src.registry.register
     deps:
-      - src/register.py
-      - src/model.py
+      - src/registry/register.py
+      - src/training/model.py
       - models/champion
       - reports/candidate_metrics.json
     params:

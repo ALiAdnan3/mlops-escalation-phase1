@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import threading
 import time
 from pathlib import Path
@@ -35,27 +34,6 @@ def record_decision(escalate: bool, probability: float, top1: float) -> None:
     ESCALATIONS.labels("escalate" if escalate else "answer").inc()
     PROBABILITY.observe(probability)
     TOP1.observe(top1)
-
-
-class JsonFormatter(logging.Formatter):
-    FIELDS = ("request_id", "route", "status", "latency_ms", "decision", "model_version")
-
-    def format(self, record: logging.LogRecord) -> str:
-        out = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(record.created)), "level": record.levelname,
-               "logger": record.name, "msg": record.getMessage()}
-        out.update({k: getattr(record, k) for k in self.FIELDS if hasattr(record, k)})
-        if record.exc_info:
-            out["exc"] = self.formatException(record.exc_info)
-        return json.dumps(out)
-
-
-def configure_logging(level: str) -> None:
-    handler = logging.StreamHandler()
-    handler.setFormatter(JsonFormatter())
-    root = logging.getLogger()
-    root.handlers[:] = [handler]
-    root.setLevel(level.upper())
-    logging.getLogger("uvicorn.access").disabled = True    # our middleware writes one line per request
 
 
 class PredictionLog:

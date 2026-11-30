@@ -15,9 +15,9 @@ from pathlib import Path
 import mlflow
 import yaml
 
-from src import promote
-from src.register import log_and_register
-from src.tracking import setup_mlflow
+from src.common.tracking import setup_mlflow
+from src.registry import promote
+from src.registry.register import log_and_register
 
 
 def main() -> int:

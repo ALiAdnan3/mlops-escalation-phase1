@@ -1,7 +1,7 @@
 """Tracking helper: where runs go, and that data_version is stable."""
 import pytest
 
-from src import tracking
+from src.common import tracking
 
 ENV_KEYS = ["MLFLOW_TRACKING_URI", "MLFLOW_TRACKING_USERNAME", "MLFLOW_TRACKING_PASSWORD",
             "DAGSHUB_USERNAME", "DAGSHUB_TOKEN", "DAGSHUB_USER_TOKEN"]

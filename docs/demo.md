@@ -16,7 +16,7 @@ export ADMIN_TOKEN=change-me-admin        # whatever is in .env
 2. Open tabs: the UI (`$API`), Grafana → *Model behaviour & closed loop* (time range: last 15 minutes,
    refresh 10s), Alertmanager (`:9093`), MLflow → Models → `escalation-model` (`:5000`).
 3. Warm up with clean traffic so the drift panel shows a calm baseline:
-   `python -m src.simulate traffic --clean --n 150 --url $API`
+   `python -m src.monitoring.simulate traffic --clean --n 150 --url $API`
 4. Lower the timings for a snappy demo (optional; defaults are 60 s drift checks, 30 s alias polling):
    `DRIFT_INTERVAL_S=20 RELOAD_INTERVAL_S=10 docker compose up -d trainer api`
 
@@ -27,8 +27,8 @@ export ADMIN_TOKEN=change-me-admin        # whatever is in .env
 | 0:00 | Architecture diagram (README) | "Trained escalation model in an MLflow registry, served by FastAPI, monitored by Prometheus/Grafana/Evidently, retrained by a trainer service when drift fires." |
 | 0:30 | **UI → "speak to a real person"** | Escalate, probability vs threshold, highlighted words ("speak", "person") from occlusion, closest KB answers. Then "how do I track my order" → bot answers. Chat tab: one handoff with a ticket id. |
 | 1:15 | Grafana top row | Champion **v1**, drift **no**, escalation rate inside its band, latency on *API overview*. |
-| 1:30 | Terminal: `python -m src.simulate traffic --n 300 --url $API` | "A new SMS channel: chat-speak and typos." Show 2-3 example queries from the output. |
-| 1:45 | `python -m src.simulate batch` | "Agents labelled a batch of these tickets; it lands in data/new_batches." (On the VM, run it inside the trainer: `docker compose exec -u root trainer python -m src.simulate batch --out data/new_batches` (root because the folder is a bind mount owned by the host user).) |
+| 1:30 | Terminal: `python -m src.monitoring.simulate traffic --n 300 --url $API` | "A new SMS channel: chat-speak and typos." Show 2-3 example queries from the output. |
+| 1:45 | `python -m src.monitoring.simulate batch` | "Agents labelled a batch of these tickets; it lands in data/new_batches." (On the VM, run it inside the trainer: `docker compose exec -u root trainer python -m src.monitoring.simulate batch --out data/new_batches` (root because the folder is a bind mount owned by the host user).) |
 | 2:00 | Grafana: **drift share climbs past 0.5**, *Drift detected* turns red; `$TRAINER/drift/report` (Evidently HTML) | "Evidently compares the last 200 predictions with the champion's reference: retrieval scores and predicted probability shifted." |
 | 2:30 | Alertmanager: **DriftDetected firing** → Grafana *Retraining: running* | "Alertmanager's webhook calls the trainer: retraining starts automatically." `curl $TRAINER/status` shows `retrain_running: true`. |
 | 3:00 | MLflow: new run `retrain-…`, metrics champion vs challenger | "Same config, trained on train + the new batch. Scored on the fixed clean test set and the shifted test set." |

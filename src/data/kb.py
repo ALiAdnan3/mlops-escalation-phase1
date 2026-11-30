@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from src.labels import load_label_config, out_of_kb_intents
+from src.data.labels import load_label_config, out_of_kb_intents
 
 KB_COLUMNS = ["kb_id", "intent", "text", "row_id"]
 

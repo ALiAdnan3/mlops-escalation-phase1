@@ -1,9 +1,9 @@
 schema: '2.0'
 stages:
   ingest:
-    cmd: python src/ingest.py
+    cmd: python -m src.data.ingest
     deps:
-    - path: src/ingest.py
+    - path: src/data/ingest.py
       hash: md5
       md5: 14093891080dc69e50fea8a673c50091
       size: 1604
@@ -22,7 +22,7 @@ stages:
       md5: ef4d4e2dad96c6505a956180512cde46
       size: 5896853
   validate:
-    cmd: python src/validate.py
+    cmd: python -m src.data.validate
     deps:
     - path: configs/schema.yaml
       hash: md5
@@ -32,7 +32,7 @@ stages:
       hash: md5
       md5: ef4d4e2dad96c6505a956180512cde46
       size: 5896853
-    - path: src/validate.py
+    - path: src/data/validate.py
       hash: md5
       md5: 38feb31bc839f74aeb6e26e5bd6ae7e7
       size: 8464
@@ -59,7 +59,7 @@ stages:
       md5: 7a57cda1aa013f03e5915da106772f28
       size: 1287
   split:
-    cmd: python -m src.split
+    cmd: python -m src.data.split
     deps:
     - path: configs/labels.yaml
       hash: md5
@@ -73,14 +73,14 @@ stages:
       hash: md5
       md5: ed13512c9a46deb9ea0fdb6173346e28
       size: 6055408
-    - path: src/labels.py
+    - path: src/data/labels.py
       hash: md5
       md5: b67d08acc0d4613ddef1caefff0aebad
       size: 1827
-    - path: src/split.py
+    - path: src/data/split.py
       hash: md5
-      md5: f40207d4b2379440b0e7d85eab994c1d
-      size: 6504
+      md5: 62cb7a3f93c7437180f04cd1d6d29e3a
+      size: 6509
     params:
       params.yaml:
         seed: 42
@@ -116,7 +116,7 @@ stages:
       md5: 1731357a471c50bb4c7cc64727f9c7de
       size: 578
   build_kb:
-    cmd: python -m src.kb
+    cmd: python -m src.data.kb
     deps:
     - path: configs/labels.yaml
       hash: md5
@@ -130,11 +130,11 @@ stages:
       hash: md5
       md5: 8258ccf15e6a6a0e11bac853876a0eda
       size: 436809
-    - path: src/kb.py
+    - path: src/data/kb.py
       hash: md5
-      md5: b50553c9036a8d0886bb91a37ac0ca21
-      size: 2399
-    - path: src/labels.py
+      md5: 989a0eaf2a4043c9f3ca7565b49a4363
+      size: 2404
+    - path: src/data/labels.py
       hash: md5
       md5: b67d08acc0d4613ddef1caefff0aebad
       size: 1827
@@ -153,7 +153,7 @@ stages:
       md5: 0e66b2630cb678b1c22c4310bb48abdf
       size: 270488
   baseline:
-    cmd: python -m src.baseline
+    cmd: python -m src.training.baseline
     deps:
     - path: data/processed/kb.parquet
       hash: md5
@@ -171,22 +171,22 @@ stages:
       hash: md5
       md5: 46193ee9e72664dd8fb8685c5ef3350d
       size: 111250
-    - path: src/baseline.py
-      hash: md5
-      md5: e30ae4a03a3c20a5f566a6eba4111ac0
-      size: 6040
-    - path: src/metrics.py
-      hash: md5
-      md5: 87dadef396d6ddb5ce07a7bf2acf02ca
-      size: 2001
-    - path: src/split.py
-      hash: md5
-      md5: f40207d4b2379440b0e7d85eab994c1d
-      size: 6504
-    - path: src/tracking.py
+    - path: src/common/tracking.py
       hash: md5
       md5: 5536859e3313f40f513fda93b40d2269
       size: 3166
+    - path: src/data/split.py
+      hash: md5
+      md5: 62cb7a3f93c7437180f04cd1d6d29e3a
+      size: 6509
+    - path: src/training/baseline.py
+      hash: md5
+      md5: 2e179d11890566bbe14e20cbc385628b
+      size: 6068
+    - path: src/training/metrics.py
+      hash: md5
+      md5: 87dadef396d6ddb5ce07a7bf2acf02ca
+      size: 2001
     params:
       params.yaml:
         baseline:
@@ -209,7 +209,7 @@ stages:
       md5: 5fa9557f7537babd88d21979ba834049
       size: 649
   train:
-    cmd: python -m src.train
+    cmd: python -m src.training.train
     deps:
     - path: data/processed/kb.parquet
       hash: md5
@@ -227,26 +227,26 @@ stages:
       hash: md5
       md5: 46193ee9e72664dd8fb8685c5ef3350d
       size: 111250
-    - path: src/features.py
-      hash: md5
-      md5: 79f6b752d2decc01cb3938fcecc4c538
-      size: 4849
-    - path: src/metrics.py
-      hash: md5
-      md5: 87dadef396d6ddb5ce07a7bf2acf02ca
-      size: 2001
-    - path: src/model.py
-      hash: md5
-      md5: e455ff5cd7a4b97c479b632ceafe715c
-      size: 5518
-    - path: src/tracking.py
+    - path: src/common/tracking.py
       hash: md5
       md5: 5536859e3313f40f513fda93b40d2269
       size: 3166
-    - path: src/train.py
+    - path: src/training/features.py
       hash: md5
-      md5: efaf354f8740e88f72e235ea92136a41
-      size: 7596
+      md5: 79f6b752d2decc01cb3938fcecc4c538
+      size: 4849
+    - path: src/training/metrics.py
+      hash: md5
+      md5: 87dadef396d6ddb5ce07a7bf2acf02ca
+      size: 2001
+    - path: src/training/model.py
+      hash: md5
+      md5: b52c06622371f92e745bb9d317e79177
+      size: 5527
+    - path: src/training/train.py
+      hash: md5
+      md5: fd6c328fff853d60eeef8542be4814a5
+      size: 7630
     params:
       params.yaml:
         features:
@@ -292,15 +292,15 @@ stages:
     outs:
     - path: models/champion
       hash: md5
-      md5: 65c222899b33db023b430e90313e96fd.dir
-      size: 137842344
+      md5: 30ae44abac1156d5864a1fda14c2b9d8.dir
+      size: 137842091
       nfiles: 14
     - path: reports/train_summary.json
       hash: md5
       md5: 468ccf5cf5ec8b74dace7ca4f54ecc40
       size: 10042
   evaluate:
-    cmd: python -m src.evaluate
+    cmd: python -m src.training.evaluate
     deps:
     - path: data/processed/test.parquet
       hash: md5
@@ -312,29 +312,29 @@ stages:
       size: 111250
     - path: models/champion
       hash: md5
-      md5: 65c222899b33db023b430e90313e96fd.dir
-      size: 137842344
+      md5: 30ae44abac1156d5864a1fda14c2b9d8.dir
+      size: 137842091
       nfiles: 14
     - path: reports/baseline_metrics.json
       hash: md5
       md5: 5fa9557f7537babd88d21979ba834049
       size: 649
-    - path: src/evaluate.py
+    - path: src/training/evaluate.py
       hash: md5
-      md5: d326e7d011bf2a7b451d6844259a1cd2
-      size: 7069
-    - path: src/features.py
+      md5: 0399e226200a142d114a76f3f8def986
+      size: 7094
+    - path: src/training/features.py
       hash: md5
       md5: 79f6b752d2decc01cb3938fcecc4c538
       size: 4849
-    - path: src/metrics.py
+    - path: src/training/metrics.py
       hash: md5
       md5: 87dadef396d6ddb5ce07a7bf2acf02ca
       size: 2001
-    - path: src/model.py
+    - path: src/training/model.py
       hash: md5
-      md5: e455ff5cd7a4b97c479b632ceafe715c
-      size: 5518
+      md5: b52c06622371f92e745bb9d317e79177
+      size: 5527
     params:
       params.yaml:
         evaluate:
@@ -366,25 +366,25 @@ stages:
       size: 42706
       nfiles: 2
   register:
-    cmd: python -m src.register
+    cmd: python -m src.registry.register
     deps:
     - path: models/champion
       hash: md5
-      md5: 65c222899b33db023b430e90313e96fd.dir
-      size: 137842344
+      md5: 30ae44abac1156d5864a1fda14c2b9d8.dir
+      size: 137842091
       nfiles: 14
     - path: reports/candidate_metrics.json
       hash: md5
       md5: f503a2d9d5fa52c9c653aeed8e1f8647
       size: 1242
-    - path: src/model.py
+    - path: src/registry/register.py
       hash: md5
-      md5: e455ff5cd7a4b97c479b632ceafe715c
-      size: 5518
-    - path: src/register.py
+      md5: 3e4d3251ae62ec571a0845007ffafcca
+      size: 4444
+    - path: src/training/model.py
       hash: md5
-      md5: e2e8689d1dc4b2cb3c6a0ffc3f192704
-      size: 4340
+      md5: b52c06622371f92e745bb9d317e79177
+      size: 5527
     params:
       params.yaml:
         mlflow:

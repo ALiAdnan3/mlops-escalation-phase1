@@ -4,7 +4,7 @@ Source order: MODEL_URI (`models:/escalation-model@champion`) -> MODEL_DIR (bake
 The poller asks the registry which version the alias points to; only when that changes does it
 download and load the new version, then swap the reference in one assignment, so requests in flight
 finish on the old model and new ones get the new model (no restart, no dropped requests).
-Rollback is therefore just moving the alias back (`python -m src.promote rollback`).
+Rollback is therefore just moving the alias back (`python -m src.registry.promote rollback`).
 """
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import logging
 import threading
 from pathlib import Path
 
-from src.model import EscalationModel
-from src.service.telemetry import set_model_info
+from src.serving.telemetry import set_model_info
+from src.training.model import EscalationModel
 
 log = logging.getLogger("model_store")
 

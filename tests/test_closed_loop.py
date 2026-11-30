@@ -6,11 +6,11 @@ import pandas as pd
 import pytest
 import yaml
 
-from src import promote
-from src.drift import COLUMNS, compute_drift
-from src.labels import add_labels, load_label_config
-from src.retrain import validate_batch
-from src.simulate import shift_query, shifted_split
+from src.data.labels import add_labels, load_label_config
+from src.monitoring.drift import COLUMNS, compute_drift
+from src.monitoring.simulate import shift_query, shifted_split
+from src.registry import promote
+from src.retraining.retrain import validate_batch
 
 CHAMP = {"test": {"f1": 0.98, "pr_auc": 0.99, "intent_hit_at_1": 0.90}, "shifted": {"f1": 0.72}}
 
@@ -107,7 +107,7 @@ def test_non_numeric_test_tags_are_ignored():
 def test_drift_window_skips_half_written_lines(tmp_path):
     import json
 
-    from src.drift import read_window
+    from src.monitoring.drift import read_window
     rec = {c: 0.5 for c in COLUMNS} | {"model_version": "v2", "ts": 1.0}
     log = tmp_path / "p.jsonl"
     log.write_text("\n".join([json.dumps(rec)] * 3 + [json.dumps(rec | {"model_version": "v1"}), '{"top1": 0.']),
@@ -132,14 +132,14 @@ def bare_worker(tmp_path, versions, files):
     """Worker without __init__ (no registry, no data): only the retrain bookkeeping is exercised."""
     import threading
 
-    from src.worker import Worker, WorkerSettings
+    from src.retraining.service import Worker, WorkerSettings
     for f in files:
         (tmp_path / f).write_bytes(b"x")
     w = Worker.__new__(Worker)
     w.s = WorkerSettings(batches_dir=str(tmp_path), retrain_cooldown_s=0)
     w.name, w.client = "escalation-model", FakeClient(versions)
     w._job_lock, w.last_retrain_finished = threading.Lock(), 0.0
-    w._retrain_job = lambda trigger: None          # never actually train; the lock stays held like a real run
+    w._retrain_job = lambda *a: None              # never actually train; the lock stays held like a real run
     return w
 
 
@@ -200,14 +200,14 @@ def retrain_run_metrics(chal_shifted_f1):
 
 
 def test_gate_promotes_a_better_challenger_from_logged_scores():
-    from src.retrain import gate
+    from src.retraining.retrain import gate
     c = GateClient(retrain_run_metrics(0.85))
     ok, _ = gate(c, "escalation-model", "2", 0.005)
     assert ok and c.aliases["champion"] == "2" and c.aliases["previous"] == "1" and c.tags["promotion"] == "promoted"
 
 
 def test_gate_parks_a_challenger_that_does_not_help():
-    from src.retrain import gate
+    from src.retraining.retrain import gate
     c = GateClient(retrain_run_metrics(0.70))
     ok, _ = gate(c, "escalation-model", "2", 0.005)
     assert not ok and c.aliases == {"champion": "1", "challenger": "2"} and c.tags["promotion"] == "rejected"
@@ -216,7 +216,7 @@ def test_gate_parks_a_challenger_that_does_not_help():
 def test_drift_alert_is_relayed_to_airflow(monkeypatch, tmp_path):
     import httpx
 
-    from src import worker as worker_mod
+    from src.retraining import service as worker_mod
     calls = []
 
     def handler(request):
