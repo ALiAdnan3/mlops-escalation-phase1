@@ -6,7 +6,8 @@ the idea here and then the real code there.
 **How to read this guide.** Each topic answers four questions: *what is it*, *why does industry do it*,
 *where is it in this repo*, and *what goes wrong* (the pitfall that taught people to do it). Parts A to H
 follow a model's life: data → training → registry → serving → reliability → observability → closed loop →
-delivery. Part I lists exercises; Part J is a glossary.
+delivery. Part K covers the LLM agent, its evals and GPUs; Part L the working process. Part I lists
+exercises; Part J is a glossary.
 
 ---
 
@@ -466,6 +467,94 @@ Hash queries in logs (`LOG_RAW_QUERIES=false`), redact LLM traces to sizes (`_re
 
 ---
 
+## Part K: LLM agents, agent evals and GPUs
+
+### K1. What an "agent" is here
+**What.** An LLM in a loop with *tools*: functions it may ask the program to run (search the knowledge
+base, look up an order, open a ticket). The program runs the tool and sends the result back; the LLM
+then answers or asks for another tool.
+
+**Why.** An LLM alone can only talk; tools let it act on real data and keep its answers tied to it.
+
+**Here.** `src/agent/graph.py` (LangGraph state machine), `src/agent/tools.py` (tools + JSON schemas),
+`src/serving/llm.py` (the OpenAI-compatible client).
+
+### K2. Deterministic gate, generative answer
+The decision "may the bot answer at all?" stays with the small, tested, fast ML model. The LLM only
+writes answers for cases the gate let through. Escalations open a ticket *without* an LLM, so the most
+important path works even when the LLM is down. Keep critical decisions in predictable code.
+
+### K3. Tool calling (function calling)
+- Each tool is described by a JSON schema (name, description, parameters). The model replies with
+  `tool_calls` (name + JSON arguments) instead of text.
+- The program validates and runs them and appends `role: tool` messages with the results.
+- **Treat model output as untrusted input**: unknown tools and malformed arguments come back to the LLM
+  as errors, never as crashes (`tools.run`); order ids are validated with a regex.
+
+### K4. Guardrails for agent loops
+- **Round cap** (`AGENT_MAX_TOOL_ROUNDS=3`): after the cap, tools are withheld and the model must answer,
+  so a confused model can't loop (and spend) forever.
+- **Grounding instruction**: answer only from tool results.
+- **Fallback**: the extractive KB answer when the LLM is unavailable.
+- **Resilience**: retries + circuit breaker (Part D).
+- **Privacy**: traces record sizes and tool names, not customer text.
+
+### K5. Why a graph framework (LangGraph)
+Nodes (route, handoff, agent, tools, extractive) and edges make the flow explicit: you can draw it, test
+each node, trace it in LangSmith, and add a step (a guardrail, a human-approval node) as one node and
+one edge. A hand-written `while` loop works too, but its flow hides in control statements.
+
+### K6. Evaluating agents
+- **Golden set**: fixed cases with the expected *route*, expected *tools* and *facts* the answer must
+  contain (`tests/evals/agent_golden.yaml`).
+- **Score the path, not just the text**: route accuracy and tool selection catch failures a fluent answer
+  hides.
+- **Groundedness**: is each claim supported by the tool results? Here: a lexical overlap check, plus an
+  optional **LLM-as-judge** with a fixed rubric. Judges agree with people only ~60-85 % and are biased
+  (toward position and length), so they are a second signal, not the gate.
+- **Stub vs live**: CI runs a deterministic stub LLM (no secrets, no cost, still tests routing, the
+  graph and tools); live runs use the real model and track latency and tokens (cost).
+- **Gate**: thresholds in the YAML; the run exits non-zero below them, like the model gate.
+
+**Here.** `scripts/run_agent_evals.py`, `make agent-evals`, CI step "Agent eval gate".
+
+### K7. Choosing an LLM
+- Start with the cheapest model that supports tool calling (here `gpt-5-nano`, $0.05 / $0.40 per
+  million tokens), measure with the eval set, and move up only if the evals demand it.
+- Reasoning models take `max_completion_tokens` and reject a custom temperature; the client adapts
+  (`request_body`).
+- Track tokens: `support_llm_tokens_total`.
+
+### K8. GPU vs CPU, and reproducibility
+- On the laptop GPU, embedding runs 12x faster (2,380 vs 199 texts/s), with vectors differing by at
+  most 3.6e-7.
+- Different hardware gives slightly different floats, so the committed results stay CPU-based
+  (`EMBED_DEVICE=cpu`), GPU results get a separate cache key, and the GPU is used for experiments and
+  retraining.
+- Rule: fix the hardware *and* the software when you claim reproducibility.
+
+**Here.** `src/training/features.py → resolve_device`, `scripts/benchmark_embeddings.py`.
+
+### K9. Data and registry safety
+- New labelled data is versioned (DVC hash in git, `make version-batches`), so "which data trained v5"
+  is answerable and restorable.
+- The registry is backed up (`make backup`), because rollback depends on its aliases.
+
+---
+
+## Part L: How the work was done
+
+The guide above explains *what* each practice is. `docs/process/how_this_project_was_built.md` shows
+*how the work moved*:
+- the loop every change went through: understand → plan + research → small change → test → review →
+  verify for real → record → commit;
+- the 14 phases in order, with what broke in each and the lesson;
+- a from-scratch reproduce runbook.
+
+Read it next to `git log`: each phase maps to a handful of commits.
+
+---
+
 ## Part I: Exercises (learn by breaking things)
 
 1. **Rate limit**: `RATE_LIMIT=5/minute`, send 6 requests; read the `429` headers. Switch the storage to
@@ -482,6 +571,9 @@ Hash queries in logs (`LOG_RAW_QUERIES=false`), redact LLM traces to sizes (`_re
 7. **Shadow**: register a deliberately bad challenger and watch `ShadowDisagreementHigh`.
 8. **Reproducibility**: change one value in `params.yaml`, run `dvc status` and `dvc repro`; see which stages
    re-run and why.
+9. **Agent**: run `make agent-evals`, then make the system prompt vaguer and watch tool selection and
+   groundedness drop. Lower `AGENT_MAX_TOOL_ROUNDS` to 1 and see which cases fail.
+10. **GPU**: run `scripts/benchmark_embeddings.py` on CPU and GPU; explain the difference in the last digits.
 
 ---
 
@@ -509,6 +601,10 @@ Hash queries in logs (`LOG_RAW_QUERIES=false`), redact LLM traces to sizes (`_re
 | SLI / SLO | measured indicator / target for it |
 | Span / trace | timed operation / tree of spans for one request |
 | Thundering herd | many clients retrying at the same moment |
+| Tool calling | the LLM returns a structured request to run a named function with JSON arguments |
+| Golden set | fixed evaluation cases with expected outcomes, re-run on every change |
+| LLM-as-judge | using an LLM with a rubric to grade another LLM's output |
+| Groundedness | an answer's claims are supported by the provided evidence |
 
 ---
 
