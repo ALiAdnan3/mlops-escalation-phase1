@@ -210,7 +210,7 @@ p95 600 ms, and 10 s with every request shadowed). Model documentation: [docs/mo
 ### Support agent (`src/agent/`)
 
 A LangGraph state machine: the escalation model routes; an escalation opens a ticket (mock helpdesk,
-`logs/tickets.jsonl`) with no LLM involved; otherwise the LLM (OpenAI `gpt-5-nano` by default via `.env`,
+`logs/tickets.jsonl`) with no LLM involved; otherwise the LLM (OpenAI via `.env`, currently `gpt-6-luna` with `LLM_REASONING_EFFORT=none`,
 or Ollama / any OpenAI-compatible endpoint) answers using tools: `search_kb`, `lookup_order` (mock order
 store) and `create_ticket`. At most 3 tool rounds; if the LLM is off, failing or its circuit is open, the
 best KB answer is returned. Metrics: `support_tool_calls_total`, `support_llm_tokens_total`.
@@ -218,6 +218,8 @@ best KB answer is returned. Metrics: `support_tool_calls_total`, `support_llm_to
 **Agent evals** (`tests/evals/agent_golden.yaml`, 21 cases): `python scripts/run_agent_evals.py --mode stub`
 (CI, no key) or `make agent-evals` (real LLM + LLM judge). Route accuracy, tool selection, required facts,
 groundedness, latency and tokens, with thresholds as a gate. Report: `reports/agent_evals.md`.
+Last live run (`gpt-6-luna`): route 1.0, tools 1.0, required facts 0.86, groundedness 1.0, LLM judge 1.0,
+p50 3.2 s, gate PASS.
 
 **GPU** (optional): `EMBED_DEVICE=cuda` with the CUDA venv (`uv venv .venv-gpu` then
 `uv pip install --python .venv-gpu/Scripts/python.exe --torch-backend auto -r requirements.txt`). Embedding

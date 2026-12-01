@@ -1,16 +1,16 @@
 {
   "summary": {
-    "mode": "stub",
-    "model": "stub",
+    "mode": "live",
+    "model": "gpt-6-luna",
     "cases": 21,
     "route_accuracy": 1.0,
     "tool_selection": 1.0,
-    "must_contain": 1.0,
+    "must_contain": 0.857,
     "groundedness": 1.0,
-    "judge_grounded": null,
-    "latency_p50_s": 0.055,
-    "latency_max_s": 0.072,
-    "tokens_total": 0,
+    "judge_grounded": 1.0,
+    "latency_p50_s": 3.164,
+    "latency_max_s": 3.827,
+    "tokens_total": 27934,
     "gate": "PASS"
   },
   "cases": [
@@ -22,12 +22,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "Sure! I understand that you are seeking assistance in understanding the situations in which you can request refunds. I'm here to guide you through it. Here are the most common scenarios where you may be eligible for a refund:\n\n1. **Product or Service Defect:** If the product or service you received has a defect or doesn't meet the description provided, you may be entitled to a refund.\n2. **Cancell",
-      "latency_s": 0.072,
+      "answer": "To start a refund request, contact customer support and provide your order details and proof of purchase, such as a receipt or invoice. They\u2019ll guide you through the next steps.",
+      "latency_s": 3.364,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.895,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2042
     },
     {
       "id": "refund-policy",
@@ -37,12 +41,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "I'm happy to help! I completely understand your need to review our reimbursement policy, and I'm here to assist you. Our reimbursement policy outlines the situations in which you may be eligible for a refund or reimbursement. It covers scenarios such as product or service defects, cancellation within the grace period, unauthorized charges, event cancellation, duplicate charges, and non-receipt of ",
-      "latency_s": 0.059,
+      "answer": "Refund eligibility may depend on the item and seller. Common situations that may qualify include defective products, cancellations within the applicable grace period, unauthorized or duplicate charges, canceled events, or goods that haven\u2019t arrived within the expected timeframe. Check the terms provided with your purchase for details. If you share your order number and what happened, I can help lo",
+      "latency_s": 3.827,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 0.985,
-      "tokens": 0
+      "grounded_lexical": 0.632,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2869
     },
     {
       "id": "order-status",
@@ -52,12 +60,16 @@
       "tools": [
         "lookup_order"
       ],
-      "answer": "Order 48213 is shipped.",
-      "latency_s": 0.037,
+      "answer": "Your order has shipped and is expected to arrive in 2 days.",
+      "latency_s": 2.894,
       "tools_ok": true,
-      "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "contains_ok": false,
+      "grounded_lexical": 0.6,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 927
     },
     {
       "id": "order-track",
@@ -67,12 +79,16 @@
       "tools": [
         "lookup_order"
       ],
-      "answer": "Order AB-7781 is processing.",
-      "latency_s": 0.034,
+      "answer": "Order AB-7781 is processing and is estimated to arrive in 1 day.",
+      "latency_s": 2.778,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.6,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 948
     },
     {
       "id": "payment-methods",
@@ -82,12 +98,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "I'm on it! I'm here to assist you in checking the allowed payment methods. Our goal is to provide a seamless payment experience for our valued customers. Here is a list of our accepted payment methods:\n\n- Credit/Debit Card: We accept major credit and debit cards, including Visa, Mastercard, and American Express.\n- PayPal: A secure and widely used online payment platform.\n- Bank Transfer: You can m",
-      "latency_s": 0.057,
+      "answer": "We accept Visa, Mastercard, and American Express; PayPal; bank transfer; Apple Pay; and Google Pay. Availability may vary depending on your location.",
+      "latency_s": 2.886,
       "tools_ok": true,
-      "contains_ok": true,
+      "contains_ok": false,
       "grounded_lexical": 1.0,
-      "tokens": 0
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2201
     },
     {
       "id": "shipping-address",
@@ -97,12 +117,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "I'm happy to help! To assist you with changing your delivery address, you can follow these steps. First, log in to your account on our website. Then, navigate to the \"Account Settings\" or \"Profile\" section. Look for the option to edit your shipping address and click on it. Make the necessary changes, ensuring that all the details are accurate and up to date. Finally, don't forget to save your chan",
-      "latency_s": 0.068,
+      "answer": "Log in to your account, go to **Account Settings** or **Profile**, and choose the option to edit your shipping address. Enter the updated details and save your changes. If you run into trouble, contact customer service for help.",
+      "latency_s": 3.626,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.778,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 1704
     },
     {
       "id": "cancel-order",
@@ -112,12 +136,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "I'm not mistaken that you don't want to proceed with your order with the order number {{Order Number}}. Our team is here to assist you with canceling it. To cancel your order, please follow these steps:\n\n1. Log into your {{Online Company Portal Info}} using your credentials.\n2. Go to your '{{Online Order Interaction}}' or '{{Online Order Interaction}}' section.\n3. Locate the purchase with the orde",
-      "latency_s": 0.058,
+      "answer": "To cancel your order, sign in to your account, open your order history, select the order, and choose the cancellation option. Follow any prompts to confirm. If you run into trouble, contact support through the website\u2019s Live Chat.",
+      "latency_s": 3.342,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.8,
+      "judge": {
+        "grounded": true,
+        "helpful": 4
+      },
+      "tokens": 2453
     },
     {
       "id": "delivery-time",
@@ -127,12 +155,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "Definitely! Let's explore the various delivery options available to you:\n\n1. Standard Shipping: This is our standard and most economical shipping option, typically arriving within 5-7 business days.\n2. Expedited Shipping: If you need your items a bit faster, you can opt for our expedited shipping, which usually delivers within 2-3 business days.\n3. Express Shipping: For even quicker delivery, we o",
-      "latency_s": 0.055,
+      "answer": "Standard delivery usually takes 5\u20137 business days. Expedited shipping takes 2\u20133 business days, and express takes 1\u20132 business days. Delivery options may vary by location and item.",
+      "latency_s": 3.345,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 0.983,
-      "tokens": 0
+      "grounded_lexical": 0.923,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2303
     },
     {
       "id": "create-account",
@@ -142,12 +174,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "I've grasped that you're unsure about the process of creating a {{Account Type}} account. Don't worry, I'm here to help you every step of the way. To get started, you can visit our website at {{Website URL}} and navigate to the account creation page. Once you're there, you'll find a clear and user-friendly interface that will guide you through the account creation process. If you encounter any dif",
-      "latency_s": 0.053,
+      "answer": "Visit our website and select **\u201cSign Up\u201d** or **\u201cCreate Account.\u201d** Then enter the requested details, such as your name, email address, and a username, and follow the prompts to finish creating your account.",
+      "latency_s": 3.389,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.667,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2079
     },
     {
       "id": "password",
@@ -157,12 +193,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "I can see that you're unsure about how to reset the password for your user account. Don't worry, I'm here to assist you every step of the way! To initiate the password reset process, please follow these instructions:\n\n1. Go to the login page of our platform.\n2. Look for the \"Forgot Password\" option and click on it.\n3. You will be prompted to enter the email address associated with your user profil",
-      "latency_s": 0.056,
+      "answer": "Go to the login page and select \u201cForgot Password.\u201d Enter the email address linked to your account, then follow the reset instructions sent to your inbox. If you don\u2019t see the email, check your spam or junk folder.",
+      "latency_s": 3.421,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.842,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2273
     },
     {
       "id": "invoice",
@@ -172,12 +212,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "Certainly! I completely understand your need to download your invoice from {{Person Name}}. Allow me a moment to retrieve the invoice for you. Once I have it, I will guide you through the download process. In the meantime, if you have any other questions or concerns, feel free to let me know. I'm here to help you every step of the way!",
-      "latency_s": 0.058,
+      "answer": "Yes. Log in to your account and go to the **Billing** or **Invoices** section. Find the invoice for your purchase, then select the option to download or save it.",
+      "latency_s": 3.359,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.909,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 1919
     },
     {
       "id": "change-order",
@@ -187,12 +231,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "We've received your message to us with your request. I understand that you would like to switch something in order number {{Order Number}}. To better assist you, could you please provide more details about the item you would like to switch and the item you would like to switch it with? This way, we can ensure we find the best solution for you. Your satisfaction is our top priority, and we're here ",
-      "latency_s": 0.056,
+      "answer": "You may be able to edit it in your account: go to **Orders** or **Order History**, select the order, and look for **Modify** or **Edit**. What would you like to change?",
+      "latency_s": 3.804,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.923,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2041
     },
     {
       "id": "cancel-fee",
@@ -202,12 +250,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "Of course, I can help you with that. To view the cancellation charge, you can refer to the terms and conditions of your agreement or contact our customer support team. They will be able to provide you with the necessary information regarding the cancellation fee.",
-      "latency_s": 0.061,
+      "answer": "I can\u2019t confirm whether there\u2019s a cancellation fee from the information available. Please check your agreement\u2019s terms or contact customer support to confirm.",
+      "latency_s": 3.209,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.917,
+      "judge": {
+        "grounded": true,
+        "helpful": 5
+      },
+      "tokens": 2098
     },
     {
       "id": "chat-speak",
@@ -217,12 +269,16 @@
       "tools": [
         "search_kb"
       ],
-      "answer": "I've grasped that you're looking to obtain your money back and I'm here to assist you with that. To ensure a smooth process, I recommend reaching out to our customer support team. They have the expertise to guide you through the necessary steps and provide the most accurate information regarding the refund process. You can reach our customer support team by calling {{Customer Support Phone Number}",
-      "latency_s": 0.058,
+      "answer": "To request a refund, contact our support team via Live Chat at {{Website URL}} or call {{Customer Support Phone Number}}. Have your receipt or proof of purchase ready, and explain why you\u2019re requesting a refund.",
+      "latency_s": 3.164,
       "tools_ok": true,
       "contains_ok": true,
-      "grounded_lexical": 1.0,
-      "tokens": 0
+      "grounded_lexical": 0.778,
+      "judge": {
+        "grounded": true,
+        "helpful": 4
+      },
+      "tokens": 2077
     },
     {
       "id": "human",
@@ -232,8 +288,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-00C3F380; an agent will pick it up shortly.",
-      "latency_s": 0.031,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-0A47AF5D; an agent will pick it up shortly.",
+      "latency_s": 0.051,
       "tokens": 0
     },
     {
@@ -244,8 +300,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-17D5971A; an agent will pick it up shortly.",
-      "latency_s": 0.031,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-842C6F98; an agent will pick it up shortly.",
+      "latency_s": 0.066,
       "tokens": 0
     },
     {
@@ -256,8 +312,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-F04DEAD4; an agent will pick it up shortly.",
-      "latency_s": 0.03,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-BB08826A; an agent will pick it up shortly.",
+      "latency_s": 0.055,
       "tokens": 0
     },
     {
@@ -268,8 +324,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-EFD6EE2C; an agent will pick it up shortly.",
-      "latency_s": 0.03,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-4C6BB66E; an agent will pick it up shortly.",
+      "latency_s": 0.057,
       "tokens": 0
     },
     {
@@ -280,8 +336,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-33612D5F; an agent will pick it up shortly.",
-      "latency_s": 0.031,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-D65312F2; an agent will pick it up shortly.",
+      "latency_s": 0.152,
       "tokens": 0
     },
     {
@@ -292,8 +348,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-77AB7DF1; an agent will pick it up shortly.",
-      "latency_s": 0.03,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-A189415E; an agent will pick it up shortly.",
+      "latency_s": 0.057,
       "tokens": 0
     },
     {
@@ -304,8 +360,8 @@
       "tools": [
         "create_ticket"
       ],
-      "answer": "I'm connecting you with a member of our support team. Your ticket is T-4DBF90C6; an agent will pick it up shortly.",
-      "latency_s": 0.028,
+      "answer": "I'm connecting you with a member of our support team. Your ticket is T-36BB43E3; an agent will pick it up shortly.",
+      "latency_s": 0.053,
       "tokens": 0
     }
   ]

@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None       # used instead of LLM_API_KEY when calling api.openai.com
     llm_timeout_s: float = 20.0
     llm_max_tokens: int = 600               # reply budget (reasoning models spend some of it thinking)
-    llm_reasoning_effort: str = ""          # e.g. "minimal" for OpenAI reasoning models; empty = not sent
+    llm_reasoning_effort: str = ""          # allowed values differ per model (D61); empty = not sent
     agent_max_tool_rounds: int = 3          # LLM <-> tools round trips before answering anyway
     tickets_path: str = "logs/tickets.jsonl"    # mock helpdesk used by the create_ticket tool
 

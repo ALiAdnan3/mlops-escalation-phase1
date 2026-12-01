@@ -170,6 +170,29 @@ Each phase lists the goal, what was done, why it came at that point, how it was 
   - Anything that runs with your CI secrets is a dependency: pin it as tightly as your Python packages.
   - Read the failing step's log before changing anything; both fixes came straight from it.
 
+### Phase 15: Keys and the first live agent eval
+- **Did:**
+  - checked the pasted keys without printing them: one tiny authenticated call per service
+    (OpenAI, LangSmith, Hugging Face);
+  - ran the agent evals against the real LLM for the first time.
+- **First run:** routing 1.0 but tool selection 0.0, and the circuit breaker opened. The model had been
+  switched to `gpt-5.6-luna`, which rejects `reasoning_effort=minimal`, and on Chat Completions rejects
+  function tools together with *any* reasoning effort. Every agent call got a 400 and fell back to the
+  extractive answer. That's the fallback working as designed, which is exactly why the eval caught it and
+  the UI wouldn't have.
+- **Fix (D61):** `LLM_REASONING_EFFORT=none` in `.env`. No code change.
+- **Second run:** gate PASS: route 1.0, tools 1.0, required facts 0.93, groundedness 0.93, LLM judge 1.0,
+  p50 3.2 s, about 29k tokens for 21 cases.
+- **Model switched again to `gpt-6-luna`:** first a single tool-calling request per reasoning setting
+  (same rule: tools only with `none`), then the full eval: PASS, groundedness 1.0, required facts 0.86,
+  p50 3.2 s, 28k tokens.
+- **Lessons:**
+  - A model swap is a deployment: the same request can be valid for one model and a 400 for the next.
+    Run the eval set before trusting it.
+  - Fallbacks hide failures from users, so you need evals and metrics (`support_llm_requests_total`,
+    the circuit-state gauge) to see them.
+  - Reproduce the exact failing request in isolation; the API's error message named the fix.
+
 ---
 
 ## 3. Why the order worked
@@ -228,3 +251,4 @@ python scripts/backup_mlflow.py && dvc add data/new_batches
 5. Fail safe: fallbacks for the LLM, rollback after a failed check, refuse load rather than collapse.
 6. Verify in the real environment; most bugs here lived between components, not inside them.
 7. Get independent review before building on top of new code.
+8. Treat a model or config swap like a code change: run the evals first.

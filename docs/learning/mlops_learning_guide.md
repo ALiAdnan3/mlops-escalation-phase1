@@ -530,6 +530,10 @@ one edge. A hand-written `while` loop works too, but its flow hides in control s
 - Reasoning models take `max_completion_tokens` and reject a custom temperature; the client adapts
   (`request_body`).
 - Track tokens: `support_llm_tokens_total`.
+- Allowed parameters differ *per model*, not just per provider. Here `gpt-6-luna` (and `gpt-5.6-luna`) rejects
+  `reasoning_effort=minimal`, and on Chat Completions it rejects tools plus any reasoning effort, so
+  the project runs it with `none` (D61). The first live eval caught this: every call failed, the agent
+  fell back to KB answers, and tool selection read 0.0. Always re-run the eval set after switching models.
 
 ### K8. GPU vs CPU, and reproducibility
 - On the laptop GPU, embedding runs 12x faster (2,380 vs 199 texts/s), with vectors differing by at
