@@ -52,7 +52,20 @@ baseline:
   tracking_uri: https://dagshub.com/ALiAdnan3/mlops-escalation-phase1.mlflow
 
 # ---- Member C: features, training, evaluation, registry ----
-features: {}      # later: embedding / retrieval features
+features:
+  output_dir: data/features
+  batch_size: 64
+  device: cpu
+  max_top_k: 10                  # retrieval depth computed once; train sweeps k <= this
+  embedding_models:
+    minilm:
+      hf_id: sentence-transformers/all-MiniLM-L6-v2
+      revision: "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+      query_prefix: ""
+    bge-small:
+      hf_id: BAAI/bge-small-en-v1.5
+      revision: "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
+      query_prefix: "Represent this sentence for searching relevant passages: "      # later: embedding / retrieval features
 train:
   splits_dir: data/processed
   sweep:                          # one MLflow run per combination

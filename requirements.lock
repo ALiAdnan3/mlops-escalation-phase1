@@ -111,6 +111,12 @@ cryptography==50.0.2
     # via
     #   asyncssh
     #   google-auth
+cuda-bindings==13.5.0 ; python_full_version < '3.15' and sys_platform == 'linux'
+    # via torch
+cuda-pathfinder==1.9.1 ; python_full_version < '3.15' and sys_platform == 'linux'
+    # via cuda-bindings
+cuda-toolkit==13.2.2 ; sys_platform == 'linux'
+    # via torch
 cycler==0.12.1
     # via matplotlib
 databricks-sdk==0.169.0
@@ -160,6 +166,8 @@ filelock==4.2.12
     # via
     #   huggingface-hub
     #   iterative-telemetry
+    #   torch
+    #   transformers
 flask==3.1.3
     # via mlflow
 flatten-dict==0.6.0
@@ -183,6 +191,7 @@ fsspec==2026.9.0
     #   huggingface-hub
     #   s3fs
     #   scmrepo
+    #   torch
 funcy==2.1
     # via
     #   dvc
@@ -209,7 +218,7 @@ graphql-core==3.2.14
     #   graphql-relay
 graphql-relay==3.2.0
     # via graphene
-greenlet==3.5.6 ; python_full_version < '3.14' and (platform_machine == 'AMD64' or platform_machine == 'WIN32' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'ppc64le' or platform_machine == 'win32' or platform_machine == 'x86_64')
+greenlet==3.5.6 ; (python_full_version < '3.14' and platform_machine == 'AMD64') or (python_full_version < '3.14' and platform_machine == 'WIN32') or (python_full_version < '3.14' and platform_machine == 'aarch64') or (python_full_version < '3.14' and platform_machine == 'amd64') or (python_full_version < '3.14' and platform_machine == 'ppc64le') or (python_full_version < '3.14' and platform_machine == 'win32') or (python_full_version < '3.14' and platform_machine == 'x86_64')
     # via sqlalchemy
 gto==1.10.1
     # via dvc
@@ -218,7 +227,11 @@ gunicorn==23.0.0 ; sys_platform != 'win32'
 h11==0.16.0
     # via uvicorn
 huggingface-hub==0.26.5
-    # via -r requirements.txt
+    # via
+    #   -r requirements.txt
+    #   sentence-transformers
+    #   tokenizers
+    #   transformers
 hydra-core==1.3.8
     # via dvc
 idna==3.20
@@ -238,6 +251,7 @@ jinja2==3.1.6
     # via
     #   flask
     #   mlflow
+    #   torch
 jmespath==1.1.0
     # via
     #   aiobotocore
@@ -272,6 +286,8 @@ mlflow==2.22.5
     # via -r requirements.txt
 mlflow-skinny==2.22.5
     # via mlflow
+mpmath==1.3.0
+    # via sympy
 multidict==7.2.1
     # via
     #   aiobotocore
@@ -286,9 +302,13 @@ mypy-extensions==1.2.0
 narwhals==2.29.0
     # via scikit-learn
 networkx==3.6.1 ; python_full_version < '3.12'
-    # via dvc
+    # via
+    #   dvc
+    #   torch
 networkx==3.7 ; python_full_version >= '3.12'
-    # via dvc
+    # via
+    #   dvc
+    #   torch
 numpy==2.4.6 ; python_full_version < '3.12'
     # via
     #   contourpy
@@ -299,6 +319,7 @@ numpy==2.4.6 ; python_full_version < '3.12'
     #   rank-bm25
     #   scikit-learn
     #   scipy
+    #   transformers
 numpy==2.5.5 ; python_full_version >= '3.12'
     # via
     #   contourpy
@@ -309,6 +330,48 @@ numpy==2.5.5 ; python_full_version >= '3.12'
     #   rank-bm25
     #   scikit-learn
     #   scipy
+    #   transformers
+nvidia-cublas==13.4.1.3 ; sys_platform == 'linux'
+    # via
+    #   cuda-toolkit
+    #   nvidia-cudnn-cu13
+    #   nvidia-cusolver
+nvidia-cuda-cccl==13.3.5.0.6 ; sys_platform == 'linux'
+    # via nvidia-nvshmem-cu13
+nvidia-cuda-cupti==13.2.86 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via cuda-toolkit
+nvidia-cuda-nvrtc==13.2.86 ; sys_platform == 'linux'
+    # via
+    #   cuda-toolkit
+    #   nvidia-cublas
+nvidia-cuda-runtime==13.2.86 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via cuda-toolkit
+nvidia-cudnn-cu13==9.26.0.51 ; sys_platform == 'linux'
+    # via torch
+nvidia-cufft==12.2.0.57 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via cuda-toolkit
+nvidia-cufile==1.17.1.22 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via cuda-toolkit
+nvidia-cusolver==12.2.0.11 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via cuda-toolkit
+nvidia-cusparse==12.7.10.12 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via
+    #   cuda-toolkit
+    #   nvidia-cusolver
+nvidia-cusparselt-cu13==0.8.1 ; sys_platform == 'linux'
+    # via torch
+nvidia-nccl-cu13==2.30.7 ; sys_platform == 'linux'
+    # via torch
+nvidia-nvjitlink==13.5.37 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via
+    #   cuda-toolkit
+    #   nvidia-cufft
+    #   nvidia-cusolver
+    #   nvidia-cusparse
+nvidia-nvshmem-cu13==3.7.2 ; sys_platform == 'linux'
+    # via torch
+nvidia-nvtx==13.2.86 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+    # via cuda-toolkit
 omegaconf==2.3.1
     # via
     #   dvc
@@ -337,6 +400,7 @@ packaging==24.2
     #   mlflow-skinny
     #   pandera
     #   pytest
+    #   transformers
 pandas==2.2.3
     # via
     #   -r requirements.txt
@@ -350,7 +414,9 @@ pathspec==0.12.1
     #   dvc
     #   scmrepo
 pillow==13.0.0
-    # via matplotlib
+    # via
+    #   matplotlib
+    #   sentence-transformers
 platformdirs==4.14.8
     # via dvc
 pluggy==1.7.0
@@ -432,8 +498,11 @@ pyyaml==6.0.2
     #   huggingface-hub
     #   mlflow-skinny
     #   omegaconf
+    #   transformers
 rank-bm25==0.2.2
     # via -r requirements.txt
+regex==2026.12.2
+    # via transformers
 requests==2.34.2
     # via
     #   databricks-sdk
@@ -443,6 +512,7 @@ requests==2.34.2
     #   huggingface-hub
     #   iterative-telemetry
     #   mlflow-skinny
+    #   transformers
 rich==15.0.0
     # via
     #   dvc
@@ -457,21 +527,29 @@ s3fs==2026.9.0
     #   dvc-s3
 s3transfer==0.19.3
     # via boto3
+safetensors==0.8.0
+    # via transformers
 scikit-learn==1.9.1
     # via
     #   -r requirements.txt
     #   mlflow
+    #   sentence-transformers
 scipy==1.17.1
     # via
     #   -r requirements.txt
     #   mlflow
     #   scikit-learn
+    #   sentence-transformers
 scmrepo==3.6.2
     # via
     #   dvc
     #   gto
 semver==3.1.2
     # via gto
+sentence-transformers==5.1.0
+    # via -r requirements.txt
+setuptools==84.2.1
+    # via torch
 shortuuid==1.0.13
     # via
     #   dvc
@@ -493,14 +571,22 @@ sqltrie==0.11.3
     # via dvc-data
 starlette==1.10.0
     # via fastapi
+sympy==1.14.0
+    # via torch
 tabulate==0.10.0
     # via
     #   dvc
     #   gto
 threadpoolctl==3.8.0
     # via scikit-learn
+tokenizers==0.21.4
+    # via transformers
 tomlkit==0.15.2
     # via dvc
+torch==2.15.0
+    # via
+    #   -r requirements.txt
+    #   sentence-transformers
 tqdm==4.70.1
     # via
     #   dvc
@@ -508,6 +594,12 @@ tqdm==4.70.1
     #   fsspec
     #   huggingface-hub
     #   scmrepo
+    #   sentence-transformers
+    #   transformers
+transformers==4.50.3
+    # via sentence-transformers
+triton==3.9.0 ; python_full_version < '3.16' and sys_platform == 'linux'
+    # via torch
 typeguard==4.6.1
     # via pandera
 typing-extensions==4.16.0
@@ -529,8 +621,10 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   pydantic-settings
+    #   sentence-transformers
     #   sqlalchemy
     #   starlette
+    #   torch
     #   typeguard
     #   typing-inspect
     #   typing-inspection
