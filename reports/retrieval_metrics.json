@@ -1,0 +1,28 @@
+{
+  "minilm": {
+    "val": {
+      "intent_hit_at_1": 0.903208,
+      "intent_hit_at_5": 0.979637,
+      "mrr": 0.937964
+    },
+    "test": {
+      "intent_hit_at_1": 0.902766,
+      "intent_hit_at_5": 0.969265,
+      "mrr": 0.934015
+    }
+  },
+  "bge-small": {
+    "val": {
+      "intent_hit_at_1": 0.916597,
+      "intent_hit_at_5": 0.979916,
+      "mrr": 0.946409
+    },
+    "test": {
+      "intent_hit_at_1": 0.911987,
+      "intent_hit_at_5": 0.978486,
+      "mrr": 0.942434
+    }
+  },
+  "kb_entries": 1200,
+  "pool_entries": 16710
+}

@@ -271,3 +271,80 @@ stages:
       hash: md5
       md5: 5db3b28c9865b9b70bd2837dbbf80235
       size: 523
+  features:
+    cmd: python -m src.features
+    deps:
+    - path: configs/labels.yaml
+      hash: md5
+      md5: 17cacf79341c23d5f2925f48bf056afd
+      size: 833
+    - path: data/interim/validated.parquet
+      hash: md5
+      md5: ed13512c9a46deb9ea0fdb6173346e28
+      size: 6055408
+    - path: data/processed/kb.parquet
+      hash: md5
+      md5: 0e66b2630cb678b1c22c4310bb48abdf
+      size: 270488
+    - path: data/processed/test.parquet
+      hash: md5
+      md5: 5d09b33aa03d68c1c7b57caaf12707be
+      size: 111185
+    - path: data/processed/train.parquet
+      hash: md5
+      md5: 8258ccf15e6a6a0e11bac853876a0eda
+      size: 436809
+    - path: data/processed/val.parquet
+      hash: md5
+      md5: 46193ee9e72664dd8fb8685c5ef3350d
+      size: 111250
+    - path: src/features.py
+      hash: md5
+      md5: a9616d99ada9be36128ddc260ec5ee74
+      size: 10635
+    - path: src/kb.py
+      hash: md5
+      md5: b50553c9036a8d0886bb91a37ac0ca21
+      size: 2399
+    - path: src/labels.py
+      hash: md5
+      md5: b67d08acc0d4613ddef1caefff0aebad
+      size: 1827
+    - path: src/metrics.py
+      hash: md5
+      md5: 87dadef396d6ddb5ce07a7bf2acf02ca
+      size: 2001
+    params:
+      params.yaml:
+        features:
+          splits_dir: data/processed
+          kb: data/processed/kb.parquet
+          validated: data/interim/validated.parquet
+          labels: configs/labels.yaml
+          output_dir: data/features
+          metrics: reports/retrieval_metrics.json
+          kb_pool: all
+          max_seq_length: 128
+          batch_size: 64
+          device: cpu
+          max_top_k: 10
+          embedding_models:
+            minilm:
+              hf_id: sentence-transformers/all-MiniLM-L6-v2
+              revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+              query_prefix: ''
+            bge-small:
+              hf_id: BAAI/bge-small-en-v1.5
+              revision: 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+              query_prefix: 'Represent this sentence for searching relevant passages: '
+        seed: 42
+    outs:
+    - path: data/features
+      hash: md5
+      md5: b8f9eb7e48f52494daa3308e36abc7e7.dir
+      size: 134084490
+      nfiles: 10
+    - path: reports/retrieval_metrics.json
+      hash: md5
+      md5: dafd015cba25072dd2e2522bf4b140ef
+      size: 539
