@@ -391,3 +391,276 @@ stages:
       hash: md5
       md5: dafd015cba25072dd2e2522bf4b140ef
       size: 539
+  evaluate:
+    cmd: python -m src.evaluate
+    deps:
+    - path: data/features
+      hash: md5
+      md5: b8f9eb7e48f52494daa3308e36abc7e7.dir
+      size: 134084490
+      nfiles: 10
+    - path: data/processed/kb.parquet
+      hash: md5
+      md5: 0e66b2630cb678b1c22c4310bb48abdf
+      size: 270488
+    - path: data/processed/test.parquet
+      hash: md5
+      md5: 5d09b33aa03d68c1c7b57caaf12707be
+      size: 111185
+    - path: data/processed/train.parquet
+      hash: md5
+      md5: 8258ccf15e6a6a0e11bac853876a0eda
+      size: 436809
+    - path: data/processed/val.parquet
+      hash: md5
+      md5: 46193ee9e72664dd8fb8685c5ef3350d
+      size: 111250
+    - path: models/champion.joblib
+      hash: md5
+      md5: b7a71e8f922c267adcb3c5c2a9b7f02f
+      size: 1226150
+    - path: reports/baseline_metrics.json
+      hash: md5
+      md5: 5fa9557f7537babd88d21979ba834049
+      size: 649
+    - path: reports/champion.json
+      hash: md5
+      md5: 8125969d68a942368dec1d856e02b99f
+      size: 736
+    - path: reports/v1_metrics.json
+      hash: md5
+      md5: 818392d27f865df1f441791344896e5f
+      size: 547
+    - path: src/baseline.py
+      hash: md5
+      md5: 34998bca9c4772d2ba61b441974dc416
+      size: 8260
+    - path: src/evaluate.py
+      hash: md5
+      md5: 522aa090343727edc3676f2256f9ca2a
+      size: 6209
+    - path: src/features.py
+      hash: md5
+      md5: a9616d99ada9be36128ddc260ec5ee74
+      size: 10635
+    - path: src/metrics.py
+      hash: md5
+      md5: 87dadef396d6ddb5ce07a7bf2acf02ca
+      size: 2001
+    - path: src/modeling.py
+      hash: md5
+      md5: 4f42540dfb900d804db745f1ff278657
+      size: 11618
+    - path: src/split.py
+      hash: md5
+      md5: f40207d4b2379440b0e7d85eab994c1d
+      size: 6504
+    params:
+      params.yaml:
+        evaluate:
+          metrics: reports/registered_metrics.json
+          baseline_metrics: reports/baseline_metrics.json
+          v1_metrics: reports/v1_metrics.json
+          comparison_csv: reports/comparison.csv
+        seed: 42
+        train:
+          splits_dir: data/processed
+          features_dir: data/features
+          kb: data/processed/kb.parquet
+          tfidf:
+            ngram_range:
+            - - 1
+              - 2
+            C:
+            - 1.0
+            - 10.0
+            min_df: 2
+            max_features: 50000
+          retrieval:
+            models:
+            - minilm
+            - bge-small
+            kb:
+            - kb
+            - 200
+            feature_sets:
+            - retr
+            - retr+emb
+            top_k: 5
+            loo_mask: group
+          classifiers:
+          - type: logreg
+            C: 0.1
+          - type: logreg
+            C: 1.0
+          - type: hgb
+            max_leaf_nodes: 15
+            learning_rate: 0.1
+            max_iter: 200
+          - type: hgb
+            max_leaf_nodes: 31
+            learning_rate: 0.1
+            max_iter: 200
+          class_weight: balanced
+          champion_model: models/champion.joblib
+          champion_report: reports/champion.json
+          sweep_csv: reports/sweep_results.csv
+          mlflow_experiment: escalation-phase1
+          registered_model: escalation-model
+          tracking_uri: 
+            https://dagshub.com/ALiAdnan3/mlops-escalation-phase1.mlflow
+    outs:
+    - path: reports/comparison.csv
+      hash: md5
+      md5: 1d610e43480b0138b7cb8e94ddda1e46
+      size: 619
+    - path: reports/comparison.md
+      hash: md5
+      md5: 49d96964682f8689e6d16d6351ef6f33
+      size: 682
+    - path: reports/confusion_matrix_test.png
+      hash: md5
+      md5: 85db33473f6aa7ca1e29261d52ed1fd0
+      size: 13315
+    - path: reports/pr_curve_test.png
+      hash: md5
+      md5: cc63816bc3205f8a3fe3a3bfa8b9debe
+      size: 17775
+    - path: reports/registered_metrics.json
+      hash: md5
+      md5: e0a3d5f2063f52a52f58d88696813bd8
+      size: 821
+  register:
+    cmd: python -m src.register
+    deps:
+    - path: data/features
+      hash: md5
+      md5: b8f9eb7e48f52494daa3308e36abc7e7.dir
+      size: 134084490
+      nfiles: 10
+    - path: data/processed/kb.parquet
+      hash: md5
+      md5: 0e66b2630cb678b1c22c4310bb48abdf
+      size: 270488
+    - path: data/processed/test.parquet
+      hash: md5
+      md5: 5d09b33aa03d68c1c7b57caaf12707be
+      size: 111185
+    - path: data/processed/train.parquet
+      hash: md5
+      md5: 8258ccf15e6a6a0e11bac853876a0eda
+      size: 436809
+    - path: data/processed/val.parquet
+      hash: md5
+      md5: 46193ee9e72664dd8fb8685c5ef3350d
+      size: 111250
+    - path: models/champion.joblib
+      hash: md5
+      md5: b7a71e8f922c267adcb3c5c2a9b7f02f
+      size: 1226150
+    - path: reports/registered_metrics.json
+      hash: md5
+      md5: e0a3d5f2063f52a52f58d88696813bd8
+      size: 821
+    - path: src/baseline.py
+      hash: md5
+      md5: 34998bca9c4772d2ba61b441974dc416
+      size: 8260
+    - path: src/features.py
+      hash: md5
+      md5: a9616d99ada9be36128ddc260ec5ee74
+      size: 10635
+    - path: src/model.py
+      hash: md5
+      md5: ab1dae3a9390c755ab15c8ddb3a2bd11
+      size: 4558
+    - path: src/modeling.py
+      hash: md5
+      md5: 4f42540dfb900d804db745f1ff278657
+      size: 11618
+    - path: src/register.py
+      hash: md5
+      md5: 92271ef2b8aeb9ceaca31b98a0c512fa
+      size: 4598
+    params:
+      params.yaml:
+        features:
+          splits_dir: data/processed
+          kb: data/processed/kb.parquet
+          validated: data/interim/validated.parquet
+          labels: configs/labels.yaml
+          output_dir: data/features
+          metrics: reports/retrieval_metrics.json
+          kb_pool: all
+          max_seq_length: 128
+          batch_size: 64
+          device: cpu
+          max_top_k: 10
+          embedding_models:
+            minilm:
+              hf_id: sentence-transformers/all-MiniLM-L6-v2
+              revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+              query_prefix: ''
+            bge-small:
+              hf_id: BAAI/bge-small-en-v1.5
+              revision: 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+              query_prefix: 'Represent this sentence for searching relevant passages: '
+        register:
+          model: models/escalation_model.joblib
+          report: reports/registry.json
+        seed: 42
+        train:
+          splits_dir: data/processed
+          features_dir: data/features
+          kb: data/processed/kb.parquet
+          tfidf:
+            ngram_range:
+            - - 1
+              - 2
+            C:
+            - 1.0
+            - 10.0
+            min_df: 2
+            max_features: 50000
+          retrieval:
+            models:
+            - minilm
+            - bge-small
+            kb:
+            - kb
+            - 200
+            feature_sets:
+            - retr
+            - retr+emb
+            top_k: 5
+            loo_mask: group
+          classifiers:
+          - type: logreg
+            C: 0.1
+          - type: logreg
+            C: 1.0
+          - type: hgb
+            max_leaf_nodes: 15
+            learning_rate: 0.1
+            max_iter: 200
+          - type: hgb
+            max_leaf_nodes: 31
+            learning_rate: 0.1
+            max_iter: 200
+          class_weight: balanced
+          champion_model: models/champion.joblib
+          champion_report: reports/champion.json
+          sweep_csv: reports/sweep_results.csv
+          mlflow_experiment: escalation-phase1
+          registered_model: escalation-model
+          tracking_uri: 
+            https://dagshub.com/ALiAdnan3/mlops-escalation-phase1.mlflow
+    outs:
+    - path: models/escalation_model.joblib
+      hash: md5
+      md5: 940ae08d92b93ebebdbd8123dbbddd78
+      size: 8609427
+    - path: reports/registry.json
+      hash: md5
+      md5: 539f75533d270fb934e5d5f0fdf48b58
+      size: 408

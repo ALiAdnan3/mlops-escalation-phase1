@@ -1,24 +1,37 @@
 {
-  "run_name": "train-tfidf-lr-ng12-C10",
+  "run_name": "v2-bge-small-retr+emb-hgb-leaf15-kb200",
+  "run_id": "2f7a62c7f60e41239a908588e4af3e41",
   "registered_model": "escalation-model",
-  "data_version": "cf19e755955d",
-  "threshold": 0.671056,
+  "spec": {
+    "kind": "features",
+    "model": "bge-small",
+    "kb": 200,
+    "feature_set": "retr+emb",
+    "clf": {
+      "type": "hgb",
+      "max_leaf_nodes": 15,
+      "learning_rate": 0.1,
+      "max_iter": 200
+    }
+  },
+  "data_version": "fe396e512f33",
+  "threshold": 0.366804,
   "val": {
-    "precision": 0.95539,
-    "recall": 0.979981,
-    "f1": 0.967529,
-    "pr_auc": 0.993506,
+    "precision": 0.981025,
+    "recall": 0.985701,
+    "f1": 0.983357,
+    "pr_auc": 0.99874,
     "recall_R1": 0.993333,
-    "recall_R2": 0.966555,
-    "recall_R3": 0.98
+    "recall_R2": 0.989967,
+    "recall_R3": 0.977778
   },
   "test": {
-    "precision": 0.978178,
-    "recall": 0.983779,
-    "f1": 0.980971,
-    "pr_auc": 0.996322,
-    "recall_R1": 0.983333,
-    "recall_R2": 0.976589,
-    "recall_R3": 0.988864
+    "precision": 0.980076,
+    "recall": 0.985687,
+    "f1": 0.982873,
+    "pr_auc": 0.997677,
+    "recall_R1": 0.996667,
+    "recall_R2": 0.979933,
+    "recall_R3": 0.982183
   }
 }

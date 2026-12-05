@@ -100,4 +100,11 @@ train:
   mlflow_experiment: escalation-phase1
   registered_model: escalation-model
   tracking_uri: https://dagshub.com/ALiAdnan3/mlops-escalation-phase1.mlflow
-evaluate: {}      # later: separate evaluate stage
+evaluate:
+  metrics: reports/registered_metrics.json
+  baseline_metrics: reports/baseline_metrics.json
+  v1_metrics: reports/v1_metrics.json
+  comparison_csv: reports/comparison.csv
+register:
+  model: models/escalation_model.joblib
+  report: reports/registry.json
