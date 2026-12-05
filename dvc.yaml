@@ -96,11 +96,12 @@ stages:
       - reports/retrieval_metrics.json:
           cache: false
 
-  train:                                    # Member C
+  train:
     cmd: python -m src.train
     deps:
       - src/train.py
-      - src/model.py
+      - src/modeling.py
+      - src/features.py
       - src/metrics.py
       - src/split.py
       - src/baseline.py
@@ -108,9 +109,13 @@ stages:
       - data/processed/val.parquet
       - data/processed/test.parquet
       - data/processed/kb.parquet
+      - data/features
     params:
       - seed
       - train
-    metrics:
-      - reports/registered_metrics.json:
+    outs:
+      - models/champion.joblib
+      - reports/champion.json:
+          cache: false
+      - reports/sweep_results.csv:
           cache: false
