@@ -74,6 +74,28 @@ stages:
       - reports/baseline_metrics.json:
           cache: false
 
+  features:                                 # Member C: embeddings + retrieval quality
+    cmd: python -m src.features
+    deps:
+      - src/features.py
+      - src/kb.py
+      - src/labels.py
+      - src/metrics.py
+      - configs/labels.yaml
+      - data/processed/train.parquet
+      - data/processed/val.parquet
+      - data/processed/test.parquet
+      - data/processed/kb.parquet
+      - data/interim/validated.parquet
+    params:
+      - seed
+      - features
+    outs:
+      - data/features
+    metrics:
+      - reports/retrieval_metrics.json:
+          cache: false
+
   train:                                    # Member C
     cmd: python -m src.train
     deps:
