@@ -1,0 +1,15 @@
+{
+  "registered_model": "escalation-model",
+  "version": "3",
+  "stage": "Staging",
+  "run_id": "2f7a62c7f60e41239a908588e4af3e41",
+  "run_name": "v2-bge-small-retr+emb-hgb-leaf15-kb200",
+  "tags": {
+    "data_version": "fe396e512f33",
+    "git_sha": "cfaced91f4a3aa6b4a5d6b20bc7239b0e6049b99",
+    "threshold": "0.366804",
+    "model_kind": "features",
+    "test_f1": "0.9829",
+    "val_f1": "0.9834"
+  }
+}

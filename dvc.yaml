@@ -119,3 +119,63 @@ stages:
           cache: false
       - reports/sweep_results.csv:
           cache: false
+          
+  evaluate:                                 # Member C: scores the champion on test, once
+    cmd: python -m src.evaluate
+    deps:
+      - src/evaluate.py
+      - src/modeling.py
+      - src/features.py
+      - src/metrics.py
+      - src/split.py
+      - src/baseline.py
+      - models/champion.joblib
+      - reports/champion.json
+      - reports/baseline_metrics.json
+      - reports/v1_metrics.json
+      - data/processed/train.parquet
+      - data/processed/val.parquet
+      - data/processed/test.parquet
+      - data/processed/kb.parquet
+      - data/features
+    params:
+      - seed
+      - train
+      - evaluate
+    metrics:
+      - reports/registered_metrics.json:
+          cache: false
+    outs:
+      - reports/comparison.csv:
+          cache: false
+      - reports/comparison.md:
+          cache: false
+      - reports/pr_curve_test.png:
+          cache: false
+      - reports/confusion_matrix_test.png:
+          cache: false
+
+  register:                                 # Member C: pyfunc -> escalation-model, Staging + alias champion
+    cmd: python -m src.register
+    deps:
+      - src/register.py
+      - src/model.py
+      - src/modeling.py
+      - src/features.py
+      - src/baseline.py
+      - models/champion.joblib
+      - reports/registered_metrics.json
+      - data/processed/train.parquet
+      - data/processed/val.parquet
+      - data/processed/test.parquet
+      - data/processed/kb.parquet
+      - data/features
+    params:
+      - seed
+      - train
+      - features
+      - register
+    outs:
+      - models/escalation_model.joblib
+      - reports/registry.json:
+          cache: false
