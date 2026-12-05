@@ -207,6 +207,11 @@ stages:
   train:
     cmd: python -m src.train
     deps:
+    - path: data/features
+      hash: md5
+      md5: b8f9eb7e48f52494daa3308e36abc7e7.dir
+      size: 134084490
+      nfiles: 10
     - path: data/processed/kb.parquet
       hash: md5
       md5: 0e66b2630cb678b1c22c4310bb48abdf
@@ -227,50 +232,88 @@ stages:
       hash: md5
       md5: 34998bca9c4772d2ba61b441974dc416
       size: 8260
+    - path: src/features.py
+      hash: md5
+      md5: a9616d99ada9be36128ddc260ec5ee74
+      size: 10635
     - path: src/metrics.py
       hash: md5
       md5: 87dadef396d6ddb5ce07a7bf2acf02ca
       size: 2001
-    - path: src/model.py
+    - path: src/modeling.py
       hash: md5
-      md5: ea7516cffb909b72352d2027185c68ac
-      size: 1122
+      md5: 4f42540dfb900d804db745f1ff278657
+      size: 11618
     - path: src/split.py
       hash: md5
       md5: f40207d4b2379440b0e7d85eab994c1d
       size: 6504
     - path: src/train.py
       hash: md5
-      md5: c681bce5c8e6d2629d15702ac48d57ef
-      size: 7917
+      md5: 93293fb74e745f0189f31af51cc1ce90
+      size: 5301
     params:
       params.yaml:
         seed: 42
         train:
           splits_dir: data/processed
-          sweep:
+          features_dir: data/features
+          kb: data/processed/kb.parquet
+          tfidf:
             ngram_range:
-            - - 1
-              - 1
             - - 1
               - 2
             C:
-            - 0.1
             - 1.0
             - 10.0
-          min_df: 2
-          max_features: 50000
+            min_df: 2
+            max_features: 50000
+          retrieval:
+            models:
+            - minilm
+            - bge-small
+            kb:
+            - kb
+            - 200
+            feature_sets:
+            - retr
+            - retr+emb
+            top_k: 5
+            loo_mask: group
+          classifiers:
+          - type: logreg
+            C: 0.1
+          - type: logreg
+            C: 1.0
+          - type: hgb
+            max_leaf_nodes: 15
+            learning_rate: 0.1
+            max_iter: 200
+          - type: hgb
+            max_leaf_nodes: 31
+            learning_rate: 0.1
+            max_iter: 200
           class_weight: balanced
-          metrics: reports/registered_metrics.json
+          champion_model: models/champion.joblib
+          champion_report: reports/champion.json
+          sweep_csv: reports/sweep_results.csv
           mlflow_experiment: escalation-phase1
           registered_model: escalation-model
           tracking_uri: 
             https://dagshub.com/ALiAdnan3/mlops-escalation-phase1.mlflow
     outs:
-    - path: reports/registered_metrics.json
+    - path: models/champion.joblib
       hash: md5
-      md5: 5db3b28c9865b9b70bd2837dbbf80235
-      size: 523
+      md5: b7a71e8f922c267adcb3c5c2a9b7f02f
+      size: 1226150
+    - path: reports/champion.json
+      hash: md5
+      md5: 8125969d68a942368dec1d856e02b99f
+      size: 736
+    - path: reports/sweep_results.csv
+      hash: md5
+      md5: 8a829206afd2935a1aa6477e1d0164a0
+      size: 4516
   features:
     cmd: python -m src.features
     deps:
