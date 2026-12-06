@@ -1,0 +1,18 @@
+# secrets and local state never go into the image
+.env
+.dvc/config.local
+.dvc/cache
+.dvc/tmp
+mlruns/
+mlartifacts/
+mlflow.db
+hf_cache/
+.cache/
+# data is rebuilt by the pipeline; keep the .gitignore files DVC wrote so `git status` stays clean
+data/**
+!data/**/.gitignore
+models/*.joblib
+.venv/
+venv/
+**/__pycache__
+.pytest_cache/
