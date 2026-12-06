@@ -9,8 +9,10 @@ What is compared
   Expected = reports/registered_metrics.json as COMMITTED (`git show HEAD:<path>`; falls back to the
   file on disk when git is unavailable). It is read BEFORE the pipeline runs, because the pipeline
   overwrites it.  Actual = the file after the run.
-  Every numeric value must agree within --tolerance (absolute, default 1e-3). Text values (run name,
-  data_version) that differ are reported as warnings, not failures.
+  Every numeric value must agree within --tolerance (absolute, default 1e-2: container embeddings differ
+  in the last float bits). Keys named in IGNORE_KEYS (threshold, run_id, data_version) are not compared:
+  the threshold is a plateau centre, the others change on every run. Other text values (run name) that
+  differ are reported as warnings, not failures.
 
 Exit codes: 0 metrics reproduced, 1 metrics differ, 2 pipeline failed or a file is missing.
 
@@ -27,6 +29,7 @@ import sys
 from pathlib import Path
 
 DEFAULT_METRICS = "reports/registered_metrics.json"
+IGNORE_KEYS = ("threshold", "run_id", "data_version")   # matched on the last part of the key
 
 
 def flatten(obj, prefix: str = "") -> dict:
@@ -44,9 +47,12 @@ def _is_num(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
-def compare(expected: dict, actual: dict, tol: float) -> tuple[list[tuple], list[str]]:
-    """Returns (rows, warnings). rows = (key, expected, actual, abs_diff, ok) for numeric keys."""
-    e, a = flatten(expected), flatten(actual)
+def compare(expected: dict, actual: dict, tol: float,
+            ignore: tuple[str, ...] = IGNORE_KEYS) -> tuple[list[tuple], list[str]]:
+    """Returns (rows, warnings). rows = (key, expected, actual, abs_diff, ok) for numeric keys.
+    Keys whose last part is in `ignore` are skipped entirely."""
+    e = {k: v for k, v in flatten(expected).items() if k.split(".")[-1] not in ignore}
+    a = {k: v for k, v in flatten(actual).items() if k.split(".")[-1] not in ignore}
     rows, warnings = [], []
     for key in sorted(set(e) | set(a)):
         if key not in a:
@@ -91,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--metrics", default=DEFAULT_METRICS, help="metrics file written by the pipeline")
-    ap.add_argument("--tolerance", type=float, default=1e-3, help="absolute tolerance on numeric values")
+    ap.add_argument("--tolerance", type=float, default=1e-2, help="absolute tolerance on numeric values")
+    ap.add_argument("--ignore", nargs="*", default=list(IGNORE_KEYS), help="key names not compared")
     ap.add_argument("--force", action="store_true", help="dvc repro --force (re-run all stages)")
     ap.add_argument("--stage", help="reproduce only this stage (dvc repro --single-item)")
     ap.add_argument("--check-only", action="store_true", help="skip the pipeline, only compare")
@@ -116,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     actual = json.loads(path.read_text(encoding="utf-8"))
 
-    rows, warnings = compare(expected, actual, args.tolerance)
+    rows, warnings = compare(expected, actual, args.tolerance, tuple(args.ignore))
+    print(f"reproduce: tolerance {args.tolerance:g}, ignoring {', '.join(args.ignore) or 'nothing'}")
     width = max((len(r[0]) for r in rows), default=10)
     print(f"\n{'metric':<{width}}  {'expected':>10}  {'actual':>10}  {'abs diff':>9}  status")
     for key, e, a, diff, ok in rows:

@@ -9,7 +9,8 @@ Leakage rules
   * KB = train responses only. For a TRAIN query, every KB entry from the same near-duplicate group
     (`group_id`) is masked (`loo_mask: group`), so train features see the same "no sibling in the KB"
     situation val/test queries are in. `loo_mask: row` masks only the query's own response.
-  * the decision threshold is tuned on VAL only; selection is by val F1; TEST is never touched here.
+  * the decision threshold is tuned on VAL only (centre of the F1 plateau, see best_threshold); selection
+    is by val F1; TEST is never touched here.
 """
 from __future__ import annotations
 
@@ -33,11 +34,26 @@ FEATURE_SETS = ("retr", "retr+emb")
 
 
 # ------------------------------------------------------------------ scoring
-def best_threshold(y_true, y_score) -> float:
-    """Threshold that maximises F1 on the given (val) data; first best, so deterministic."""
+def best_threshold(y_true, y_score, tol: float = 0.002) -> float:
+    """Centre of the plateau around the F1 maximum on the given (val) data.
+
+    F1(c) is piecewise constant in the cut-off c: for c in (t[i-1], t[i]] the predictions equal those of
+    candidate threshold t[i]. Take the contiguous run of candidates around the argmax whose F1 is within
+    `tol` of the maximum; every c in (t[lo-1], t[hi]] gives such an F1. Return the middle of that
+    interval. The raw argmax sits on a plateau edge and moves when embeddings change in their last
+    float bits (Docker vs local); the centre does not. Deterministic.
+    """
     p, r, t = precision_recall_curve(y_true, y_score)
     f1 = 2 * p[:-1] * r[:-1] / np.maximum(p[:-1] + r[:-1], 1e-12)
-    return float(t[int(np.argmax(f1))])
+    best = int(np.argmax(f1))                    # first maximum
+    ok = f1 >= f1[best] - tol
+    lo = hi = best
+    while lo > 0 and ok[lo - 1]:
+        lo -= 1
+    while hi < len(f1) - 1 and ok[hi + 1]:
+        hi += 1
+    lower = float(t[lo - 1]) if lo > 0 else min(float(t[0]), 0.0)
+    return float((lower + float(t[hi])) / 2)
 
 
 def score_split(df: pd.DataFrame, proba: np.ndarray, threshold: float) -> dict[str, float]:
@@ -217,7 +233,7 @@ def fit_candidate(spec: dict, cfg: dict, seed: int, store: FeatureStore) -> dict
         n_features = X_train.shape[1]
     champ = {"spec": spec, "estimator": est, "threshold": 0.5}
     proba = predict_scores(champ, "val", store)
-    thr = best_threshold(y_val, proba)
+    thr = best_threshold(y_val, proba, cfg.get("threshold_tol", 0.002))
     champ["threshold"] = thr
     return {"champion": champ, "val_metrics": score_split(val, proba, thr), "n_features": n_features}
 

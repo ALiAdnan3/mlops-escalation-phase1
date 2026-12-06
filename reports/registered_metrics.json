@@ -1,6 +1,6 @@
 {
   "run_name": "v2-bge-small-retr+emb-hgb-leaf15-kb200",
-  "run_id": "2f7a62c7f60e41239a908588e4af3e41",
+  "run_id": "1eaf0bf2f04445dc9dd63592cf2a10cb",
   "registered_model": "escalation-model",
   "spec": {
     "kind": "features",
@@ -15,20 +15,20 @@
     }
   },
   "data_version": "fe396e512f33",
-  "threshold": 0.366804,
+  "threshold": 0.357165,
   "val": {
-    "precision": 0.981025,
+    "precision": 0.979167,
     "recall": 0.985701,
-    "f1": 0.983357,
+    "f1": 0.982423,
     "pr_auc": 0.99874,
     "recall_R1": 0.993333,
     "recall_R2": 0.989967,
     "recall_R3": 0.977778
   },
   "test": {
-    "precision": 0.980076,
+    "precision": 0.979147,
     "recall": 0.985687,
-    "f1": 0.982873,
+    "f1": 0.982406,
     "pr_auc": 0.997677,
     "recall_R1": 0.996667,
     "recall_R2": 0.979933,
