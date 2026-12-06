@@ -1,0 +1,5 @@
+-r serving/requirements.txt
+pytest
+httpx            # fastapi TestClient
+fakeredis        # stand-in for Upstash in tests and the stub server
+uvicorn          # stub server

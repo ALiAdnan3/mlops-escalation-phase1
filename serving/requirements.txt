@@ -1,0 +1,6 @@
+# Runtime deps of the serving app (Vercel + Dockerfile.serve). Shared file: edit by small PR.
+# Scaffold: ranges only. After `pip install -r requirements-dev.txt` run `pip freeze` and pin the
+# exact versions here (numpy/scipy/scikit-learn must match requirements.txt used for training).
+fastapi>=0.115
+pydantic>=2.7
+numpy
