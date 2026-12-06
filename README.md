@@ -78,6 +78,36 @@ recall, F1, PR-AUC on all queries. Written to `reports/baseline_metrics.json` an
 a git-ignored `.env`, see `.env.example`). Without them the stage logs to a local `sqlite:///mlflow.db`, so
 graders can run `dvc repro` with no account. All team runs used for submission must be on DagsHub.
 
+## Features, model, evaluation and registry (Member C)
+
+| Stage | Code | What it does |
+| --- | --- | --- |
+| `features` | `src/features.py` | Embeds queries and KB responses with two pinned sentence-transformer models (revisions in `params.yaml`); writes `reports/retrieval_metrics.json` (intent hit@k, MRR vs the BM25 baseline). |
+| `train` | `src/train.py`, `src/modeling.py` | 34 candidates, one MLflow run each (`v2-...`): TF-IDF + logistic regression, and retrieval-feature models (top-k cosine features, optionally + the query embedding) with logistic regression or gradient boosting. Champion = best **val** F1; threshold tuned on val only. |
+| `evaluate` | `src/evaluate.py` | Scores the champion on **test, once**. Writes `reports/registered_metrics.json`, `reports/comparison.md` (baseline vs v1 text model vs champion), PR curve and confusion matrix. |
+| `register` | `src/register.py` | Registers the champion as MLflow pyfunc `escalation-model` (Staging + alias `champion`) and checks it round-trips from the registry. Input: DataFrame with a `query` column; output 1 = escalate. |
+
+**Leakage rules.** The KB holds train responses only. When features are built for a train query, KB entries
+from the query's own near-duplicate group are masked (`train.retrieval.loo_mask: group`), so train features
+look like val/test ones. Val selects the model and the threshold; test is read only by `evaluate`.
+
+**Note on the labels.** Labels are a deterministic function of the Bitext intent, so a text-only model can
+score very high. The comparison table reports the text model next to the retrieval-feature models rather
+than hiding this; see `reports/comparison.md` and `reports/sweep_results.csv`.
+
+## One-command reproduction (Docker)
+
+```bash
+docker build -t escalation-phase1 .      # CPU image; installs the lock, bakes the pinned embedding models
+docker run --rm escalation-phase1        # dvc repro --force, then compares the metrics with the committed ones
+```
+
+`python -m src.reproduce` re-runs every stage and compares `reports/registered_metrics.json` with the
+committed version (absolute tolerance 1e-3, exit code 0 = reproduced). Without DagsHub credentials MLflow
+logs to a local sqlite file inside the container; add `--env-file .env` to log to DagsHub instead. The run
+downloads the dataset from Hugging Face (network needed) and takes roughly 30 to 60 minutes on CPU. Without
+Docker: set up the venv as in Quick start, then `python -m src.reproduce`.
+
 ## DVC setup (team members)
 
 Data is tracked by DVC (`dvc.yaml` + `dvc.lock` in git, file contents in the DagsHub remote).
