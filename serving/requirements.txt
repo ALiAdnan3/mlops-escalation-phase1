@@ -4,3 +4,4 @@
 fastapi>=0.115
 pydantic>=2.7
 numpy
+openai==3.66.0      # reply.py OpenAI path (only imported when LLM_PROVIDER=openai)
