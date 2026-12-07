@@ -1,0 +1,13 @@
+{
+  "_note": "Synthetic demo data for the mock tools. Not real customers or orders. Owner: B.",
+  "orders": {
+    "A1001": {"status": "processing", "placed": "2026-12-04", "eta": "2026-12-10", "carrier": null, "items": ["wireless mouse"], "refund": null},
+    "A1002": {"status": "shipped", "placed": "2026-12-01", "eta": "2026-12-09", "carrier": "DHL", "items": ["usb-c hub", "hdmi cable"], "refund": null},
+    "A1003": {"status": "delivered", "placed": "2026-11-20", "eta": "2026-11-25", "carrier": "UPS", "items": ["mechanical keyboard"], "refund": {"status": "requested", "amount": 89.0, "currency": "USD", "requested": "2026-12-02"}},
+    "A1004": {"status": "delivered", "placed": "2026-11-10", "eta": "2026-11-14", "carrier": "FedEx", "items": ["monitor stand"], "refund": {"status": "approved", "amount": 39.5, "currency": "USD", "requested": "2026-11-18"}},
+    "A1005": {"status": "cancelled", "placed": "2026-11-28", "eta": null, "carrier": null, "items": ["webcam"], "refund": {"status": "paid", "amount": 59.99, "currency": "USD", "requested": "2026-11-28"}},
+    "A1006": {"status": "processing", "placed": "2026-12-06", "eta": "2026-12-12", "carrier": null, "items": ["laptop sleeve", "screen cleaner"], "refund": null},
+    "A1007": {"status": "shipped", "placed": "2026-12-03", "eta": "2026-12-08", "carrier": "USPS", "items": ["phone case"], "refund": null},
+    "A1008": {"status": "delivered", "placed": "2026-11-15", "eta": "2026-11-19", "carrier": "DHL", "items": ["desk lamp"], "refund": {"status": "rejected", "amount": 45.0, "currency": "USD", "requested": "2026-11-30", "reason": "outside the 14-day return window"}}
+  }
+}
