@@ -94,6 +94,7 @@ train:
     - {type: hgb, max_leaf_nodes: 15, learning_rate: 0.1, max_iter: 200}
     - {type: hgb, max_leaf_nodes: 31, learning_rate: 0.1, max_iter: 200}
   class_weight: balanced
+  threshold_tol: 0.002            # threshold = centre of the val-F1 plateau within this of the max
   champion_model: models/champion.joblib
   champion_report: reports/champion.json
   sweep_csv: reports/sweep_results.csv
@@ -106,5 +107,6 @@ evaluate:
   v1_metrics: reports/v1_metrics.json
   comparison_csv: reports/comparison.csv
 register:
+  stage: Production                # alias `champion` = production; older Staging/Production versions are archived
   model: models/escalation_model.joblib
   report: reports/registry.json

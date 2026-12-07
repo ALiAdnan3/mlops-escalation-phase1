@@ -2,8 +2,9 @@
 
 Runs only after `evaluate`, so the registered version always has its test metrics.
 The model takes a DataFrame with a `query` column (or a list of strings) and returns 0/1 (1 = escalate).
-Registry: `escalation-model`, new version -> stage Staging (older Staging versions archived) + alias
-`champion`. Then loads it back from the registry and checks predictions against the local object.
+Registry: `escalation-model`, new version -> stage `register.stage` (default Production) + alias `champion`;
+every other Staging/Production version is archived, except the one carrying alias `challenger`.
+Then loads it back from the registry and checks predictions against the local object.
 Outputs : models/escalation_model.joblib (the servable object), reports/registry.json
 """
 from __future__ import annotations
@@ -18,6 +19,14 @@ import yaml
 
 from src.model import build_deployable, make_pyfunc
 from src.modeling import SPLITS, FeatureStore
+
+
+def alias_version(client, name: str, alias: str):
+    """Version string behind a registry alias, None if the alias is not set."""
+    try:
+        return str(client.get_model_version_by_alias(name, alias).version)
+    except Exception:  # noqa: BLE001 - alias missing or aliases unsupported
+        return None
 
 
 def main() -> int:
@@ -68,19 +77,24 @@ def main() -> int:
             "model_kind": spec["kind"], "test_f1": f"{rep['test']['f1']:.4f}", "val_f1": f"{rep['val']['f1']:.4f}"}
     for k, v in tags.items():
         client.set_model_version_tag(name, version, k, v)
-    client.transition_model_version_stage(name, version, stage="Staging", archive_existing_versions=True)
+    stage = params["register"].get("stage", "Production")
+    pending = alias_version(client, name, "challenger")        # a waiting challenger stays in Staging
+    client.transition_model_version_stage(name, version, stage=stage, archive_existing_versions=True)
+    for v in client.search_model_versions(f"name='{name}'"):
+        if str(v.version) not in (version, pending) and v.current_stage in ("Staging", "Production"):
+            client.transition_model_version_stage(name, v.version, stage="Archived")
     try:
         client.set_registered_model_alias(name, "champion", version)
     except Exception as exc:  # noqa: BLE001
-        print(f"register: alias 'champion' not set ({exc}); stage Staging is set", file=sys.stderr)
+        print(f"register: alias 'champion' not set ({exc}); stage {stage} is set", file=sys.stderr)
 
     loaded = mlflow.pyfunc.load_model(f"models:/{name}/{version}")     # round-trip from the registry
     if list(loaded.predict(example)) != list(local):
         raise SystemExit("register: registry copy predicts differently from the local model")
-    out = {"registered_model": name, "version": version, "stage": "Staging", "run_id": rep["run_id"],
+    out = {"registered_model": name, "version": version, "stage": stage, "run_id": rep["run_id"],
            "run_name": rep["run_name"], "tags": tags}
     Path(params["register"]["report"]).write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8", newline="\n")
-    print(f"register: {name} v{version} -> Staging, round-trip OK ({rep['run_name']})")
+    print(f"register: {name} v{version} -> {stage}, round-trip OK ({rep['run_name']})")
     return 0
 
 
