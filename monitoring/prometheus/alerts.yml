@@ -1,0 +1,55 @@
+# Alert rules. Owner: B. Metric names: docs/contracts.md section 7.
+# With the 60 s scrape, `for: 3m` on the drift alert means three consecutive checks agree before anything
+# is dispatched (the plan's "3 consecutive alert checks"). Descriptions are static so
+# monitoring/prometheus/alerts_test.yml (promtool test rules) can match them exactly.
+groups:
+  - name: escalation-service
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(app_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(app_requests_total[5m])), 1e-9) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of requests fail with 5xx"
+          description: "The 5xx share of all requests over the last 5 minutes is above 5%."
+
+      - alert: HighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(app_request_latency_seconds_bucket{route!="/metrics"}[5m]))) > 1.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency above 1.5 s"
+          description: "The 95th percentile of request latency over the last 5 minutes is above 1.5 s; check cold starts and the LLM path."
+
+      - alert: DriftDetected
+        expr: max(app_drift_alert) == 1
+        for: 3m
+        labels:
+          severity: page
+          action: retrain          # the dispatcher only reacts to alerts with this label
+        annotations:
+          summary: "Input/prediction drift on the last 200 requests"
+          description: "At least 2 features have PSI > 0.2 or the escalation rate moved by more than 10 points."
+
+      - alert: ServiceDown
+        expr: up{job="escalation"} == 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Prometheus cannot scrape /metrics"
+          description: "The service is down, the URL is wrong, or METRICS_TOKEN does not match."
+
+      - alert: MetricsStoreDown
+        expr: app_metrics_redis_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upstash Redis unreachable: counters and the drift window are not updating"

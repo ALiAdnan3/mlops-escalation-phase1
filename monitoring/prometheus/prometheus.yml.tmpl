@@ -1,0 +1,25 @@
+# Rendered by the compose entrypoint (__PLACEHOLDERS__ come from monitoring/.env). Owner: B.
+global:
+  scrape_interval: __SCRAPE_INTERVAL__
+  evaluation_interval: __SCRAPE_INTERVAL__
+  scrape_timeout: 20s          # a cold Vercel instance can take a few seconds
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: escalation
+    scheme: __APP_SCHEME__
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /tmp/metrics_token
+    static_configs:
+      - targets: ["__APP_HOST__"]
+        labels:
+          service: escalation

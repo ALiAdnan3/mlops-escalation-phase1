@@ -1,0 +1,125 @@
+# Unit tests for alerts.yml: promtool test rules alerts_test.yml (run in CI by .github/workflows/monitoring.yml).
+# Synthetic series at a 1-minute interval; each case says which alerts must (or must not) be firing.
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+
+tests:
+  # 10 of every 70 requests fail -> 14% > 5% for more than 2 minutes
+  - interval: 1m
+    input_series:
+      - series: 'app_requests_total{route="/predict",status="200"}'
+        values: '0+60x20'
+      - series: 'app_requests_total{route="/predict",status="500"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "More than 5% of requests fail with 5xx"
+              description: "The 5xx share of all requests over the last 5 minutes is above 5%."
+
+  # healthy traffic: no 5xx, fast responses -> nothing fires
+  - interval: 1m
+    input_series:
+      - series: 'app_requests_total{route="/predict",status="200"}'
+        values: '0+60x20'
+      - series: 'app_requests_total{route="/predict",status="500"}'
+        values: '0x20'
+      - series: 'app_request_latency_seconds_bucket{route="/predict",le="0.25"}'
+        values: '0+60x20'
+      - series: 'app_request_latency_seconds_bucket{route="/predict",le="+Inf"}'
+        values: '0+60x20'
+      - series: 'app_drift_alert'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighErrorRate
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: HighLatencyP95
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: DriftDetected
+        exp_alerts: []
+
+  # 9 of 10 requests take 1-2.5 s -> p95 about 2.4 s > 1.5 s. Slow /metrics scrapes do not count.
+  - interval: 1m
+    input_series:
+      - series: 'app_request_latency_seconds_bucket{route="/predict",le="0.5"}'
+        values: '0+1x20'
+      - series: 'app_request_latency_seconds_bucket{route="/predict",le="1"}'
+        values: '0+1x20'
+      - series: 'app_request_latency_seconds_bucket{route="/predict",le="2.5"}'
+        values: '0+10x20'
+      - series: 'app_request_latency_seconds_bucket{route="/predict",le="+Inf"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighLatencyP95
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "p95 latency above 1.5 s"
+              description: "The 95th percentile of request latency over the last 5 minutes is above 1.5 s; check cold starts and the LLM path."
+  - interval: 1m
+    input_series:
+      - series: 'app_request_latency_seconds_bucket{route="/metrics",le="0.5"}'
+        values: '0x20'
+      - series: 'app_request_latency_seconds_bucket{route="/metrics",le="+Inf"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighLatencyP95
+        exp_alerts: []
+
+  # drift flag turns on at minute 2: pending for 3 checks, firing from minute 5 (with action=retrain)
+  - interval: 1m
+    input_series:
+      - series: 'app_drift_alert'
+        values: '0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DriftDetected
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: DriftDetected
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              action: retrain
+            exp_annotations:
+              summary: "Input/prediction drift on the last 200 requests"
+              description: "At least 2 features have PSI > 0.2 or the escalation rate moved by more than 10 points."
+
+  # scrape failing for 5 minutes; Redis down for 5 minutes
+  - interval: 1m
+    input_series:
+      - series: 'up{job="escalation",instance="app.example"}'
+        values: '0x10'
+      - series: 'app_metrics_redis_up{job="escalation",instance="app.example"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: escalation
+              instance: app.example
+            exp_annotations:
+              summary: "Prometheus cannot scrape /metrics"
+              description: "The service is down, the URL is wrong, or METRICS_TOKEN does not match."
+      - eval_time: 6m
+        alertname: MetricsStoreDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: escalation
+              instance: app.example
+            exp_annotations:
+              summary: "Upstash Redis unreachable: counters and the drift window are not updating"

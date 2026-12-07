@@ -1,0 +1,20 @@
+# Alertmanager routing. Owner: B.
+# Every alert shows in the Alertmanager UI and Grafana. Alerts labelled action=retrain (DriftDetected) also go
+# to the dispatcher, which turns them into a GitHub repository_dispatch that starts retrain.yml.
+route:
+  receiver: "null"
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: retrain-dispatch
+      matchers:
+        - action = "retrain"
+
+receivers:
+  - name: "null"
+  - name: retrain-dispatch
+    webhook_configs:
+      - url: http://dispatcher:8080/alert
+        send_resolved: false
