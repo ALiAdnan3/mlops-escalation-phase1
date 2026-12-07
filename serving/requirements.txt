@@ -1,6 +1,16 @@
 # Runtime deps of the serving app (Vercel + Dockerfile.serve). Shared file: edit by small PR.
 # Scaffold: ranges only. After `pip install -r requirements-dev.txt` run `pip freeze` and pin the
 # exact versions here (numpy/scipy/scikit-learn must match requirements.txt used for training).
+# Same versions as training (requirements.lock), so the head pickle loads and scores identically;
+# CI checks this under Python 3.12 (scripts/check_head_load.py).
+scikit-learn==1.9.1
+scipy==1.17.1
+joblib==1.6.0
+threadpoolctl==3.8.0
+pandas==2.2.3
+numpy==2.4.6 ; python_full_version < '3.12'
+numpy==2.5.5 ; python_full_version >= '3.12'
+pyyaml==6.0.2
 fastapi>=0.115
 pydantic>=2.7
 numpy

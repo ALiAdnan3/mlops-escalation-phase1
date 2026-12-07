@@ -27,3 +27,6 @@ hf_cache/
 Thumbs.db
 .vscode/
 .idea/
+
+# Vercel bundle assembled by scripts/vercel_bundle.py
+build/

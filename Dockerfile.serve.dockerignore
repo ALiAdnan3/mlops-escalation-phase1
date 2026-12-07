@@ -1,0 +1,13 @@
+# Build context for Dockerfile.serve (BuildKit uses <Dockerfile>.dockerignore over .dockerignore).
+# Whitelist: everything is excluded except what the service needs.
+*
+!serving/
+!src/
+!configs/
+!prompts/
+!params.yaml
+**/__pycache__
+**/*.pyc
+**/*.dvc
+**/.gitignore
+serving/stub_server.py
