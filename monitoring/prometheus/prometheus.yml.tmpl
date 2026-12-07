@@ -2,7 +2,7 @@
 global:
   scrape_interval: __SCRAPE_INTERVAL__
   evaluation_interval: __SCRAPE_INTERVAL__
-  scrape_timeout: 20s          # a cold Vercel instance can take a few seconds
+  scrape_timeout: __SCRAPE_TIMEOUT__   # must not exceed the interval; 10s covers a cold Vercel start
 
 rule_files:
   - /etc/prometheus/alerts.yml

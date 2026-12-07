@@ -71,9 +71,10 @@ def test_real_env_file_is_gitignored():
 
 
 # ---------------------------------------------------------------- prometheus
-def rendered_prometheus() -> dict:
+def rendered_prometheus(interval: str = "60s", timeout: str = "10s") -> dict:
     t = (MON / "prometheus" / "prometheus.yml.tmpl").read_text(encoding="utf-8")
-    for k, v in {"__APP_HOST__": "app.example", "__APP_SCHEME__": "https", "__SCRAPE_INTERVAL__": "60s"}.items():
+    for k, v in {"__APP_HOST__": "app.example", "__APP_SCHEME__": "https", "__SCRAPE_INTERVAL__": interval,
+                 "__SCRAPE_TIMEOUT__": timeout}.items():
         t = t.replace(k, v)
     assert "__" not in re.sub(r"#.*", "", t), "unrendered placeholder"
     return yaml.safe_load(t)
@@ -118,6 +119,23 @@ def test_queries_use_only_contract_metrics():
     used = set().union(*(metrics_in(e) for e in exprs))
     assert used, "parser found no metrics"
     assert used <= known, used - known
+
+
+def _seconds(d: str) -> int:
+    return int(d[:-1]) * {"s": 1, "m": 60}[d[-1]]
+
+
+def test_default_timeout_fits_every_documented_interval():
+    """Prometheus refuses to start when scrape_timeout > scrape_interval (this broke the first CI run)."""
+    compose_text = (MON / "docker-compose.yml").read_text(encoding="utf-8")
+    timeout = re.search(r"SCRAPE_TIMEOUT:-(\d+[sm])", compose_text).group(1)
+    wf = (ROOT / ".github" / "workflows" / "monitoring.yml").read_text(encoding="utf-8")
+    ci_interval = re.search(r"SCRAPE_INTERVAL=(\d+[sm])", wf).group(1)
+    ci_timeout = re.search(r"SCRAPE_TIMEOUT=(\d+[sm])", wf).group(1)
+    for interval in ("60s", "15s"):                      # normal, and while recording
+        cfg = rendered_prometheus(interval, timeout)
+        assert _seconds(cfg["global"]["scrape_timeout"]) <= _seconds(cfg["global"]["scrape_interval"])
+    assert _seconds(ci_timeout) <= _seconds(ci_interval)
 
 
 # ---------------------------------------------------------------- alertmanager

@@ -20,6 +20,7 @@ services:
       APP_SCHEME: ${APP_SCHEME:-https}
       METRICS_TOKEN: ${METRICS_TOKEN:?set METRICS_TOKEN in monitoring/.env}
       SCRAPE_INTERVAL: ${SCRAPE_INTERVAL:-60s}
+      SCRAPE_TIMEOUT: ${SCRAPE_TIMEOUT:-10s}   # Prometheus refuses a timeout longer than the interval
     # Prometheus has no env expansion in its config: render the template, write the token to a file
     # (so it never appears in the config or the process list), then start.
     entrypoint: ["/bin/sh", "-c"]
@@ -28,7 +29,7 @@ services:
         umask 077
         printf '%s' "$$METRICS_TOKEN" > /tmp/metrics_token
         sed -e "s|__APP_HOST__|$$APP_HOST|g" -e "s|__APP_SCHEME__|$$APP_SCHEME|g" \
-            -e "s|__SCRAPE_INTERVAL__|$$SCRAPE_INTERVAL|g" \
+            -e "s|__SCRAPE_INTERVAL__|$$SCRAPE_INTERVAL|g" -e "s|__SCRAPE_TIMEOUT__|$$SCRAPE_TIMEOUT|g" \
             /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml
         exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus \
              --storage.tsdb.retention.time=15d --web.enable-lifecycle

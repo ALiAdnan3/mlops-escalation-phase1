@@ -34,6 +34,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/prom"
           sed -e "s|__APP_HOST__|app.example|" -e "s|__APP_SCHEME__|https|" -e "s|__SCRAPE_INTERVAL__|60s|" \
+            -e "s|__SCRAPE_TIMEOUT__|10s|" \
             monitoring/prometheus/prometheus.yml.tmpl > "$RUNNER_TEMP/prom/prometheus.yml"
           printf 'token' > "$RUNNER_TEMP/prom/token"
           run() { docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
@@ -66,6 +67,7 @@ jobs:
           APP_SCHEME=http
           METRICS_TOKEN=ci-token
           SCRAPE_INTERVAL=5s
+          SCRAPE_TIMEOUT=5s
           GRAFANA_ADMIN_PASSWORD=ci-password
           GH_DISPATCH_PAT=
           EOF
