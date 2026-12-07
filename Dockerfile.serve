@@ -17,9 +17,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
  && useradd --create-home --uid 10001 app
 WORKDIR /app
 
-# 1) dependencies (the same pinned file Vercel installs), cached unless it changes
+# 1) dependencies: the same pinned file Vercel installs, plus the ASGI server (Vercel brings its own)
 COPY serving/requirements.txt /tmp/serving-requirements.txt
-RUN pip install -r /tmp/serving-requirements.txt && pip check
+RUN pip install -r /tmp/serving-requirements.txt "uvicorn==0.54.0" && pip check
 
 # 2) the service: serving/, src/ (the head pickle references src.model), configs/, prompts/, params.yaml
 COPY --chown=app:app . .

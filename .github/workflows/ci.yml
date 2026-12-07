@@ -197,6 +197,7 @@ jobs:
       - name: Detail line
         if: always()
         run: |
+          set +e +o pipefail   # a summary line must never fail the job (logs may be missing after a failure)
           t=$(grep -E "passed|failed" ci-out/serving.log | tail -n 1 | sed 's/=//g; s/^ *//')
           b=$(grep -E "^vercel bundle" ci-out/serving.log | sed 's/^vercel bundle: //; s/ ->.*//')
           f=$(tail -n 1 ci-out/vercel_build.log 2>/dev/null | awk '{print $1}')
@@ -226,6 +227,7 @@ jobs:
       - name: Detail line
         if: always()
         run: |
+          set +e +o pipefail
           size=$(docker image inspect escalation-serve:ci --format '{{.Size}}' 2>/dev/null | awk '{printf "%.0f MB", $1/1e6}')
           echo "$(tail -n 1 ci-out/smoke.log 2>/dev/null | sed 's/ against.*//'); image ${size:-not built}" > ci-out/docker.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
