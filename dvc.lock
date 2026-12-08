@@ -540,6 +540,10 @@ stages:
       md5: b8f9eb7e48f52494daa3308e36abc7e7.dir
       size: 134084490
       nfiles: 10
+    - path: data/interim/validated.parquet
+      hash: md5
+      md5: ed13512c9a46deb9ea0fdb6173346e28
+      size: 6055408
     - path: data/processed/kb.parquet
       hash: md5
       md5: 0e66b2630cb678b1c22c4310bb48abdf
@@ -574,16 +578,20 @@ stages:
       size: 10431
     - path: src/model.py
       hash: md5
-      md5: ab1dae3a9390c755ab15c8ddb3a2bd11
-      size: 4558
+      md5: 10673f4be5b0f3e9076fded4190aa517
+      size: 8130
     - path: src/modeling.py
       hash: md5
       md5: ec7790681462ad606bc0355cb74b366f
       size: 12255
     - path: src/register.py
       hash: md5
-      md5: 74af83443b2cd542a946e98e833742e1
-      size: 5317
+      md5: 480846934454b60f703694bc2b05cc14
+      size: 5620
+    - path: src/retrieval.py
+      hash: md5
+      md5: b9e77251ec4307914e075cfafc39aad5
+      size: 2618
     params:
       params.yaml:
         features:
@@ -662,9 +670,9 @@ stages:
     outs:
     - path: models/escalation_model.joblib
       hash: md5
-      md5: e0e41a4dcbd28090c3cc9b19f420e9ed
-      size: 8609427
+      md5: 65c2d01ef1158283362bc73481254f27
+      size: 12085671
     - path: reports/registry.json
       hash: md5
-      md5: cdbcca2016011996fa5ed258cdc1f62c
+      md5: c011bb800e0be9e51d3768afd02ec0ab
       size: 411

@@ -1,4 +1,4 @@
-"""Pin the Python signatures (contracts section 4/5) and the STUB behaviour of gate / check_parity."""
+"""Pin the Python signatures (contracts section 4/5) and the STUB behaviour of the gate (check_parity is real since P2)."""
 import inspect
 import json
 import subprocess
@@ -63,6 +63,6 @@ def test_gate_requires_arguments():
     assert _run(["-m", "src.gate"]).returncode == 2
 
 
-def test_check_parity_stub_prints_stub():
-    r = _run(["scripts/check_parity.py"])
-    assert r.returncode == 0 and "STUB" in r.stdout
+def test_check_parity_is_real_and_reports_missing_inputs(tmp_path):
+    r = _run(["scripts/check_parity.py", "--assets", str(tmp_path / "none"), "--head", str(tmp_path / "none.joblib")])
+    assert r.returncode == 2 and "ERROR" in r.stderr and "STUB" not in r.stdout + r.stderr

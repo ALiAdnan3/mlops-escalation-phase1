@@ -1,0 +1,5 @@
+outs:
+- md5: 653b717dc3bce8f7eaf587008bf1f150
+  size: 711396
+  hash: md5
+  path: tokenizer.json

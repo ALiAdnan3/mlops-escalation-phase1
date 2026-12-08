@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "registered_model": "escalation-model",
-  "version": "4",
+  "version": "5",
   "run_id": "1eaf0bf2f04445dc9dd63592cf2a10cb",
   "run_name": "v2-bge-small-retr+emb-hgb-leaf15-kb200",
   "data_version": "fe396e512f33",

@@ -160,6 +160,7 @@ stages:
     deps:
       - src/register.py
       - src/model.py
+      - src/retrieval.py
       - src/modeling.py
       - src/features.py
       - src/baseline.py
@@ -169,6 +170,7 @@ stages:
       - data/processed/val.parquet
       - data/processed/test.parquet
       - data/processed/kb.parquet
+      - data/interim/validated.parquet
       - data/features
     params:
       - seed
