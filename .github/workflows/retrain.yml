@@ -1,0 +1,175 @@
+# Closed loop: drift alert -> retrain -> gate/promote -> canary -> rollback if bad. Owner: B.
+# Triggers: the monitoring dispatcher (repository_dispatch "drift-alert", after 3 consecutive drift checks),
+# or by hand (Actions > retrain > Run workflow). The service follows the Redis key `champion`, so a promotion
+# or rollback takes effect on the next request, without a redeploy.
+#
+# Drill (for the video): set `drill_bad_version` to a weak registry version. The workflow forces it into
+# production, the canary catches it, and rollback restores the previous champion. The job ends red on purpose.
+#
+# Secrets: DAGSHUB_USERNAME, DAGSHUB_TOKEN, UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN
+#          (+ optional VERCEL_AUTOMATION_BYPASS_SECRET). Variable: APP_URL.
+name: retrain
+
+on:
+  repository_dispatch:
+    types: [drift-alert]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why (shown in the summary)
+        default: manual run
+      drill_bad_version:
+        description: "Drill only: registry version to force into production (leave empty for a normal run)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retrain
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  DVC_NO_ANALYTICS: "1"
+  PYTHONIOENCODING: utf-8
+  TOKENIZERS_PARALLELISM: "false"
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DAGSHUB_USERNAME: ${{ secrets.DAGSHUB_USERNAME }}
+      DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+      UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+      UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+      APP_URL: ${{ vars.APP_URL }}
+      DRILL_VERSION: ${{ github.event.inputs.drill_bad_version }}
+      REASON: ${{ github.event.inputs.reason || github.event.client_payload.summary || 'drift alert' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Required configuration
+        run: |
+          missing=""
+          for s in DAGSHUB_USERNAME DAGSHUB_TOKEN UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN APP_URL; do
+            [ -n "${!s}" ] || missing="$missing $s"
+          done
+          if [ -n "$missing" ]; then echo "::error::Missing secrets/variables:$missing"; exit 1; fi
+          if [ -n "$DRILL_VERSION" ] && ! [[ "$DRILL_VERSION" =~ ^[0-9]+$ ]]; then
+            echo "::error::drill_bad_version must be a version number"; exit 1
+          fi
+          echo "Trigger: ${{ github.event_name }}; reason: $REASON; drill: ${DRILL_VERSION:-no}"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/setup-train-env
+        with: { dvc-auth: "true" }
+      - name: dvc pull
+        run: dvc pull --jobs 8
+
+      - name: Champion before
+        id: before
+        run: |
+          mkdir -p reports
+          v=$(python -c "import json,os; from src.rollback import UpstashREST as U; r=U(os.environ['UPSTASH_REDIS_REST_URL'], os.environ['UPSTASH_REDIS_REST_TOKEN']).get('champion'); print(json.loads(r)['version'] if r else '')")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Production before: v${v:-none}"
+
+      - name: Retrain (challenger)
+        if: env.DRILL_VERSION == ''
+        run: |
+          [ -f src/retrain.py ] || { echo "::error::src/retrain.py (C) is not merged yet"; exit 1; }
+          python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json
+
+      - name: Promote if the challenger beats the champion
+        id: promote
+        if: env.DRILL_VERSION == ''
+        run: |
+          [ -f src/promote.py ] || { echo "::error::src/promote.py (C) is not merged yet"; exit 1; }
+          set +e
+          python -m src.promote --out reports/promotion.json
+          code=$?
+          set -e
+          case $code in
+            0) echo "promoted=true" >> "$GITHUB_OUTPUT" ;;
+            1) echo "promoted=false" >> "$GITHUB_OUTPUT"; echo "Challenger rejected: production untouched." ;;
+            *) echo "::error::promote failed with exit $code"; exit "$code" ;;
+          esac
+
+      - name: "Drill: force the bad version into production"
+        id: drill
+        if: env.DRILL_VERSION != ''
+        run: |
+          python -m src.rollback --to-version "$DRILL_VERSION" --no-tag-previous \
+            --reason "drill: forced promotion of v$DRILL_VERSION" --out reports/drill_force.json
+
+      - name: Canary on the live service
+        id: canary
+        if: steps.promote.outputs.promoted == 'true' || steps.drill.outcome == 'success'
+        run: |
+          new=$(python -c "import json,os; from src.rollback import UpstashREST as U; print(json.loads(U(os.environ['UPSTASH_REDIS_REST_URL'], os.environ['UPSTASH_REDIS_REST_TOKEN']).get('champion'))['version'])")
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          sleep 10   # let any warm instance finish its in-flight requests on the old head
+          set +e
+          python scripts/canary.py --url "$APP_URL" --n 100 --expect-version "$new" --out reports/canary.json
+          code=$?
+          set -e
+          if [ "$code" = 0 ]; then echo "passed=true" >> "$GITHUB_OUTPUT"; else echo "passed=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Roll back (canary failed)
+        id: rollback
+        if: steps.canary.outputs.passed == 'false'
+        run: |
+          python -m src.rollback --reason "canary failed after promotion ($RUN_URL)" --out reports/rollback.json
+          restored=$(python -c "import json; print(json.load(open('reports/rollback.json'))['to_version'])")
+          sleep 10
+          python scripts/canary.py --url "$APP_URL" --n 100 --expect-version "$restored" \
+            --out reports/canary_after_rollback.json
+          echo "::error::The promoted model failed the canary and was rolled back to v$restored."
+          exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, pathlib
+          def load(name):
+              p = pathlib.Path("reports") / name
+              return json.loads(p.read_text()) if p.exists() else None
+          print("## Retrain loop")
+          print(f"- Trigger: `${{ github.event_name }}`; reason: {os.environ.get('REASON', '')}")
+          print(f"- Production before: v${{ steps.before.outputs.version || '?' }}")
+          if os.environ.get("DRILL_VERSION"):
+              print(f"- **Drill:** forced v{os.environ['DRILL_VERSION']} into production")
+          promo = load("promotion.json")
+          if promo is not None:
+              print(f"- Promotion: `{json.dumps(promo)[:600]}`")
+          elif "${{ steps.promote.outputs.promoted }}" == "false":
+              print("- Promotion: challenger rejected, production untouched")
+          for name, title in (("canary.json", "Canary"), ("canary_after_rollback.json", "Canary after rollback")):
+              c = load(name)
+              if c:
+                  checks = ", ".join(f"{k} {v['value']} ({'ok' if v['ok'] else 'FAIL'})" for k, v in c["checks"].items())
+                  print(f"- {title}: **{'passed' if c['passed'] else 'FAILED'}** on v{c.get('model_version')}: {checks}")
+          rb = load("rollback.json")
+          if rb:
+              print(f"- **Rollback:** v{rb.get('from_version')} -> v{rb.get('to_version')} ({rb.get('status')})")
+          EOF
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: retrain-reports
+          path: |
+            reports/retrain.json
+            reports/promotion.json
+            reports/drill_force.json
+            reports/canary*.json
+            reports/rollback.json
+          if-no-files-found: ignore
+          retention-days: 30
