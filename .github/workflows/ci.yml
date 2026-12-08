@@ -191,6 +191,7 @@ jobs:
           VERCEL_ANALYZE_BUILD_OUTPUT: "1"
         run: |
           npm install --global vercel@66.6.0
+          pip install "uv==0.13.13"   # vercel build needs uv when it runs outside Vercel
           vercel pull --yes --environment=preview --token="$VERCEL_TOKEN"
           vercel build --token="$VERCEL_TOKEN" 2>&1 | tee ../../ci-out/vercel_build.log
           if [ ! -d .vercel/output/functions ]; then
