@@ -263,6 +263,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           LLM_PROVIDER: openai
           LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_REASONING_EFFORT: ${{ vars.LLM_REASONING_EFFORT }}
         run: |
           if [ -z "$OPENAI_API_KEY" ] || [ -z "$LLM_MODEL" ]; then
             echo "::error::The prompt gate needs the OPENAI_API_KEY secret and the LLM_MODEL variable."; exit 1
