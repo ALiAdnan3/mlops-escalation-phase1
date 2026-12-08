@@ -2,7 +2,8 @@
 
 Phase 1 of an autonomous customer-support system: given a customer query and a knowledge base of
 support answers, **retrieve** the best answers and **predict whether to escalate** to a human.
-This phase proves the ML pipeline is versioned, leak-free and reproducible.
+Phase 1 proves the ML pipeline is versioned, leak-free and reproducible; Phase 2 (below) serves it
+and keeps it healthy in production.
 
 Pipeline (DVC): `ingest → validate → split → build_kb → baseline → train → evaluate → register`
 
@@ -140,6 +141,101 @@ runs `git pull && dvc pull` and confirms.
 
 Graders do not need DagsHub access: `dvc repro` regenerates all data from the pinned Hugging Face revision.
 
+## Phase 2: serving and operations
+
+Phase 2 puts the registered model behind a web app and adds the loop that keeps it healthy: an
+evaluation-gated CI/CD pipeline, monitoring with alerts, drift-triggered retraining, a post-promotion canary
+and automatic rollback.
+
+```
+ browser ── public/ (static UI, Vercel CDN)
+    │
+    ▼  same origin
+ Vercel Python function: serving.app (FastAPI)
+    ├─ head of the `champion` registry version (MLflow on DagsHub), reloaded when Redis `champion` changes
+    ├─ KB retrieval + escalation decision, explanations, mock order tools (serving/tools.py)
+    ├─ reply: grounded template, optional OpenAI polish with fallbacks and cost caps (serving/reply.py)
+    └─ Upstash Redis: champion pointer, metrics, LLM caps, feedback, recent requests for drift
+    │
+    ▼  GET /metrics (bearer token)
+ Prometheus ─ alert rules ─► Alertmanager ─► dispatcher ─► GitHub repository_dispatch "drift-alert"
+    │                                                          │
+ Grafana dashboard                                  retrain.yml: retrain → gate → promote → canary
+                                                                 → rollback if the canary fails
+```
+
+### API (full shapes in `docs/contracts.md`)
+
+| Route | Purpose |
+| --- | --- |
+| `POST /predict` | `{"query"}` → escalate decision, probability, intent, top KB matches, model version |
+| `POST /reply` | `{"query", "fields"}` → prediction + customer reply (`reply_path` template or llm, `fallback_reason`) + tool result |
+| `POST /explain` | which words and KB matches drove the decision |
+| `POST /feedback` | the user marks a decision right or wrong (stored for the next retrain) |
+| `GET /health` | status, model version, data version |
+| `GET /metrics` | Prometheus text; needs `Authorization: Bearer $METRICS_TOKEN` |
+| `GET /drift` | PSI per feature and escalation-rate shift over the last 200 requests |
+
+### Run it
+
+```bash
+cp .env.example .env                 # fill in what you have; every key is explained in the file
+pip install -r requirements-dev.txt  # serving deps + test tools (Python 3.12 matches production)
+
+uvicorn serving.stub_server:app --port 8000      # fake scores, in-memory Redis: UI work without accounts
+uvicorn serving.app:app --port 8000              # the real service (needs DagsHub + Upstash in .env)
+python -m http.server 5173 -d public             # UI at http://localhost:5173, talks to :8000
+
+docker build -f Dockerfile.serve -t escalation-serve .          # the same service as a container
+docker run --rm --env-file .env -p 8000:8000 escalation-serve
+python scripts/smoke_test.py --url http://localhost:8000        # the checks CI/CD runs after a deploy
+```
+
+Production deploys happen only through `cd.yml` (push to `main` after CI passes): it assembles a minimal
+bundle (`scripts/vercel_bundle.py`), deploys it to Vercel, smoke-tests the URL and rolls the deployment back
+if the smoke test fails. The container image is also pushed to GHCR. Details: `docs/ci_cd.md`.
+
+### Gates
+
+| Gate | Where | Blocks |
+| --- | --- | --- |
+| Unit, contract and data-validation tests | `ci.yml` on every PR | merge |
+| Model gate: candidate vs `benchmarks/production.json`, `dvc status` clean, ONNX/PyTorch parity, head loads on Python 3.12 | `ci.yml` | merge |
+| Container builds and passes the smoke test | `ci.yml` | merge |
+| Prompt gate: 30 fixed cases, no invented facts, tool facts kept, hand-off on escalations | `ci.yml` when the prompt or reply code changes, weekly in `prompt-gate.yml` (`docs/prompt_gate.md`) | merge |
+| Post-deploy smoke test | `cd.yml` | the deploy (automatic Vercel rollback) |
+| Canary: 100 labelled queries against the live service | `retrain.yml` after a promotion | the promotion (automatic model rollback) |
+
+Results of every CI job are summarised in one PR comment.
+
+### Monitoring and drills
+
+```bash
+cp monitoring/.env.example monitoring/.env    # APP_HOST, METRICS_TOKEN
+docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d
+# Grafana http://localhost:3000, Prometheus :9090, Alertmanager :9093 (monitoring/README.md)
+
+python scripts/simulate_traffic.py --url $APP_URL --scenario mixed --n 300 --rate 5   # drift -> alert
+python scripts/canary.py --url $APP_URL --n 100 --expect-version 5
+python -m src.rollback --dry-run                                                     # plan only
+```
+
+The full loop runs in GitHub Actions: drift alert → `retrain.yml` → gate → promote → canary → rollback if
+the canary fails. The rollback drill (Actions → retrain → Run workflow with `drill_bad_version`) forces a weak
+version into production, lets the canary catch it and restores the previous champion; that run ends red on
+purpose. A rollback only moves the registry alias and the Redis `champion` key, so the service switches heads
+on the next request, without a redeploy.
+
+### Secrets (names only; values never go in the repo, the image or a log)
+
+| Where | Names |
+| --- | --- |
+| GitHub Actions secrets | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `OPENAI_API_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_AUTOMATION_BYPASS_SECRET` (optional) |
+| GitHub Actions variables | `APP_URL`, `LLM_MODEL`, `LLM_REASONING_EFFORT` (reasoning models only) |
+| Vercel project env | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `METRICS_TOKEN`, `ADMIN_TOKEN`, `LLM_PROVIDER`, `OPENAI_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` |
+| `monitoring/.env` (local) | `APP_HOST`, `METRICS_TOKEN`, `GRAFANA_ADMIN_PASSWORD`, `GH_DISPATCH_PAT` (fine-grained, this repo, Contents: write, to send `drift-alert`) |
+| `.env` (local, git-ignored) | everything above that you need locally; template in `.env.example` |
+
 ## Repo layout
 
 ```
@@ -150,4 +246,11 @@ params.yaml                     one section per owner; global seed = 42
 src/                            one script per pipeline stage
 tests/                          schema, leakage, label, pipeline tests
 reports/                        validation.json, eda.md, split_report.json, baseline_metrics.json
+serving/                        FastAPI service (C: app, head, drift; B: reply, tools, telemetry)
+public/                         static UI (B)
+prompts/                        versioned reply prompt + prompt-gate case set (B)
+scripts/                        smoke test, canary, traffic replay, Vercel bundle, CI report (B)
+monitoring/                     Prometheus, Alertmanager, Grafana, drift dispatcher (B)
+.github/workflows/              ci.yml, cd.yml, retrain.yml, prompt-gate.yml, monitoring.yml
+docs/                           contracts.md, ci_cd.md, prompt_gate.md
 ```
