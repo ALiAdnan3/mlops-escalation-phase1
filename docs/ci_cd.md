@@ -45,7 +45,7 @@ and writes a `pyproject.toml` whose dependencies are `serving/requirements.txt`,
 | `LLM_MODEL` | variable | `prompt-gate` |
 | `LLM_REASONING_EFFORT` | variable, optional | `prompt-gate`; `none` for reasoning models (gpt-5-nano, gpt-6-luna), unset for gpt-4o-mini |
 
-Runtime settings (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `METRICS_TOKEN`, `ADMIN_TOKEN`,
+Runtime settings (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `METRICS_TOKEN`,
 `LLM_PROVIDER`, `OPENAI_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT`) live in the Vercel project's environment variables, never in
 the repo or the image. PRs from forks get no secrets, so work on branches of this repository.
 
