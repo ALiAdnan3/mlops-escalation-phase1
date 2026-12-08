@@ -30,3 +30,5 @@ Thumbs.db
 
 # Vercel bundle assembled by scripts/vercel_bundle.py
 build/
+# Monitoring secrets (copy monitoring/.env.example)
+monitoring/.env

@@ -1,0 +1,88 @@
+# Checks for monitoring/ (Prometheus, Alertmanager, Grafana, dispatcher). Owner: B.
+# Static: promtool config + rules + rule unit tests, amtool, compose config.
+# End to end: the real stack scrapes the stub server, loads the rules, provisions the dashboard and routes a
+# retrain alert to the dispatcher (dry run, no token).
+name: monitoring
+
+on:
+  pull_request:
+    paths:
+      - "monitoring/**"
+      - "serving/telemetry.py"
+      - ".github/workflows/monitoring.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitoring-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: promtool check config + rules + rule unit tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/prom"
+          sed -e "s|__APP_HOST__|app.example|" -e "s|__APP_SCHEME__|https|" -e "s|__SCRAPE_INTERVAL__|60s|" \
+            -e "s|__SCRAPE_TIMEOUT__|10s|" \
+            monitoring/prometheus/prometheus.yml.tmpl > "$RUNNER_TEMP/prom/prometheus.yml"
+          printf 'token' > "$RUNNER_TEMP/prom/token"
+          run() { docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
+                    -v "$RUNNER_TEMP/prom:/work:ro" -v "$RUNNER_TEMP/prom/token:/tmp/metrics_token:ro" \
+                    -w /etc/prometheus --entrypoint promtool prom/prometheus:v3.16.0 "$@"; }
+          run check config /work/prometheus.yml
+          run check rules alerts.yml
+          run test rules alerts_test.yml
+
+      - name: amtool check-config
+        run: |
+          docker run --rm -v "$PWD/monitoring/alertmanager:/cfg:ro" --entrypoint amtool \
+            prom/alertmanager:v0.35.0 check-config /cfg/alertmanager.yml
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: requirements-dev.txt }
+      - run: pip install -r requirements-dev.txt
+
+      - name: Start the stub server (target to scrape)
+        run: |
+          METRICS_TOKEN=ci-token nohup python -m uvicorn serving.stub_server:app --host 0.0.0.0 --port 8000 \
+            > "$RUNNER_TEMP/stub.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/health > /dev/null && break; sleep 1; done
+          curl -fsS -H "Authorization: Bearer ci-token" http://localhost:8000/metrics | head -n 5
+
+      - name: docker compose up
+        run: |
+          cat > monitoring/.env <<'EOF'
+          APP_HOST=host.docker.internal:8000
+          APP_SCHEME=http
+          METRICS_TOKEN=ci-token
+          SCRAPE_INTERVAL=5s
+          SCRAPE_TIMEOUT=5s
+          GRAFANA_ADMIN_PASSWORD=ci-password
+          GH_DISPATCH_PAT=
+          EOF
+          docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env config -q
+          docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d --quiet-pull
+
+      - name: End-to-end check
+        run: python monitoring/check_stack.py --grafana-password ci-password --timeout 120
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env logs --no-color --tail 80 || true
+          cat "$RUNNER_TEMP/stub.log" || true
+
+      - name: docker compose down
+        if: always()
+        run: docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env down -v || true
