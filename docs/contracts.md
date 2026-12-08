@@ -64,6 +64,7 @@ Never `500` for malformed input. `query`: string, 1 to 500 characters.
 | `feedback` | list | JSON rows from `/feedback` |
 | `llm_calls:<YYYY-MM-DD>` | int | daily OpenAI call counter, TTL 2 days |
 | `rl:<ip>:<minute>` | int | per-IP rate counter, TTL 120 s |
+| `llm_rl:<ip>:<YYYYMMDDHHMM>` | int | per-IP LLM call counter for `/reply` (cap `LLM_PER_IP_PER_MIN`), TTL 120 s; written by B's `reply.py`, separate from `rl:` so it never double-counts the API rate limit |
  
 `metrics` hash fields: `req:<route>:<status>`; `lat:<route>:<le>` (cumulative buckets, `le` in
 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, +Inf) and `lat_sum:<route>`; `pred:escalate`, `pred:keep`; `err:<type>`;
@@ -86,6 +87,8 @@ def build_reply(prediction: dict, fields: dict, tool: dict | None, redis, llm=No
 def run_tool(intent: str, escalate: bool, fields: dict) -> dict | None: ...
 def create_ticket(redis, prediction: dict) -> str: ...
 ```
+Per-IP LLM cap: `serving.reply.CLIENT_IP` is a `contextvars.ContextVar[str | None]`. The app sets it once per
+request (`reply.CLIENT_IP.set(client_ip)`); while it is unset, only the daily cap applies.
 C, `serving/head.py`:
 ```python
 def load_head(redis, mlflow_client=None) -> "Head":   # reads `champion`, downloads the artifact to /tmp if the version changed
