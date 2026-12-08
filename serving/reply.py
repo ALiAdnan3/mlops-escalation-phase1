@@ -11,7 +11,7 @@
    callable passed in). The LLM rewrites the template using only the retrieved material. Any timeout,
    error, empty answer, leftover placeholder or cap hit falls back to the template, with the reason in
    `fallback_reason` (contract values: llm_disabled, timeout, error, empty, placeholder_leak, daily_cap,
-   rate_cap).
+   rate_cap). LLM_REASONING_EFFORT (none|low|...) is passed to reasoning models only when set.
 
 Cost guard (Redis): llm_calls:<YYYY-MM-DD> counts calls per day (cap LLM_DAILY_CAP, default 300,
 TTL 2 days); llm_rl:<ip>:<YYYYMMDDHHMM> counts calls per client IP per minute (cap LLM_PER_IP_PER_MIN,
@@ -211,16 +211,20 @@ class OpenAIResponder:
     """Calls the OpenAI Responses API. `client` can be injected (tests); otherwise built lazily."""
 
     def __init__(self, model: str, api_key: str | None = None, timeout: float = 4.0,
-                 max_output_tokens: int = 300, client=None):
+                 max_output_tokens: int = 300, client=None, reasoning_effort: str | None = None):
         self.model, self.max_output_tokens = model, max_output_tokens
+        # Reasoning models spend output tokens on hidden reasoning first; with a 300-token cap that can leave
+        # nothing for the answer (empty -> template fallback). Sent only when set: other models reject it.
+        self.reasoning_effort = reasoning_effort or None
         if client is None:
             from openai import OpenAI                      # imported only when the LLM is enabled
             client = OpenAI(api_key=api_key, timeout=timeout, max_retries=0)
         self.client = client
 
     def __call__(self, system: str, user: str) -> str:
+        extra = {"reasoning": {"effort": self.reasoning_effort}} if self.reasoning_effort else {}
         resp = self.client.responses.create(model=self.model, instructions=system, input=user,
-                                            max_output_tokens=self.max_output_tokens)
+                                            max_output_tokens=self.max_output_tokens, **extra)
         return resp.output_text or ""
 
 
@@ -234,11 +238,13 @@ def default_llm():
     key, model = os.environ.get("OPENAI_API_KEY"), os.environ.get("LLM_MODEL")
     if not key or not model:
         return None
-    cache_key = (key[-6:], model)
+    effort = os.environ.get("LLM_REASONING_EFFORT", "").strip().lower() or None
+    cache_key = (key[-6:], model, effort)
     if cache_key not in _DEFAULT_LLM:
         _DEFAULT_LLM.clear()
         _DEFAULT_LLM[cache_key] = OpenAIResponder(model, key, timeout=_env_float("LLM_TIMEOUT_S", 4.0),
-                                                  max_output_tokens=int(_env_float("LLM_MAX_OUTPUT_TOKENS", 300)))
+                                                  max_output_tokens=int(_env_float("LLM_MAX_OUTPUT_TOKENS", 300)),
+                                                  reasoning_effort=effort)
     return _DEFAULT_LLM[cache_key]
 
 
