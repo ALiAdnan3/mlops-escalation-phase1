@@ -232,7 +232,7 @@ on the next request, without a redeploy.
 | --- | --- |
 | GitHub Actions secrets | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `OPENAI_API_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_AUTOMATION_BYPASS_SECRET` (optional) |
 | GitHub Actions variables | `APP_URL`, `LLM_MODEL`, `LLM_REASONING_EFFORT` (reasoning models only) |
-| Vercel project env | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `METRICS_TOKEN`, `ADMIN_TOKEN`, `LLM_PROVIDER`, `OPENAI_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` |
+| Vercel project env | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `METRICS_TOKEN`, `LLM_PROVIDER`, `OPENAI_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` |
 | `monitoring/.env` (local) | `APP_HOST`, `METRICS_TOKEN`, `GRAFANA_ADMIN_PASSWORD`, `GH_DISPATCH_PAT` (fine-grained, this repo, Contents: write, to send `drift-alert`) |
 | `.env` (local, git-ignored) | everything above that you need locally; template in `.env.example` |
 
