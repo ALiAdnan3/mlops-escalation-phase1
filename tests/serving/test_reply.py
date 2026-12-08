@@ -257,3 +257,33 @@ def test_openai_responder_uses_responses_api():
     llm = reply.OpenAIResponder("m", client=Client(), max_output_tokens=123)
     assert llm("sys", "usr") == "hello"
     assert calls == {"model": "m", "instructions": "sys", "input": "usr", "max_output_tokens": 123}
+
+
+def test_openai_responder_sends_reasoning_effort_only_when_set():
+    calls = []
+
+    class Resp:
+        output_text = "hi"
+
+    class Responses:
+        def create(self, **kw):
+            calls.append(kw)
+            return Resp()
+
+    class Client:
+        responses = Responses()
+
+    reply.OpenAIResponder("m", client=Client(), reasoning_effort="none")("s", "u")
+    reply.OpenAIResponder("m", client=Client(), reasoning_effort="")("s", "u")
+    assert calls[0]["reasoning"] == {"effort": "none"}
+    assert "reasoning" not in calls[1]                       # gpt-4o-mini rejects the parameter
+
+
+def test_default_llm_reads_reasoning_effort(monkeypatch):
+    pytest.importorskip("openai")
+    for k, v in {"LLM_PROVIDER": "openai", "OPENAI_API_KEY": "sk-test", "LLM_MODEL": "m",
+                 "LLM_REASONING_EFFORT": " None "}.items():
+        monkeypatch.setenv(k, v)
+    assert reply.default_llm().reasoning_effort == "none"
+    monkeypatch.setenv("LLM_REASONING_EFFORT", "")
+    assert reply.default_llm().reasoning_effort is None       # cache keyed on the setting
