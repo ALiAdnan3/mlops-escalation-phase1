@@ -8,7 +8,8 @@ merge to main ──> cd.yml: ci.yml again ──> deploy: vercel build --prod �
                                       └─> ghcr:   docker build → smoke test → push ghcr.io/<owner>/<repo>-serve
 ```
 
-Vercel's Git auto-deploy is off (`vercel.json`: `"git": {"deploymentEnabled": false}`), so production only
+Vercel's Git auto-deploy is off (`vercel.json`: `"git": {"deploymentEnabled": false}`; `"framework": "fastapi"`
+is pinned there too, because a project created with the CLI has the preset "Other" and would build static files only), so production only
 changes through `cd.yml`, after every CI job has passed.
 
 ## What each CI job proves

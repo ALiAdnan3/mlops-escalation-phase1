@@ -76,6 +76,11 @@ def test_vercel_json_turns_off_git_deploys():
     assert cfg["git"]["deploymentEnabled"] is False
 
 
+def test_vercel_json_pins_the_fastapi_preset():
+    # A project created with the CLI has preset "Other": vercel build then emits static files only, no function.
+    assert json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))["framework"] == "fastapi"
+
+
 # ---------------------------------------------------------------- check_head_load
 def _tiny_head(path: Path) -> None:
     import joblib
