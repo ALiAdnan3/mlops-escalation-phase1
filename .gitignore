@@ -27,3 +27,6 @@ hf_cache/
 Thumbs.db
 .vscode/
 .idea/
+
+# Monitoring secrets (copy monitoring/.env.example)
+monitoring/.env

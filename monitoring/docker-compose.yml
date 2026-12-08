@@ -1,0 +1,80 @@
+# Local monitoring stack for the deployed service. Owner: B.
+#   cp monitoring/.env.example monitoring/.env    # fill APP_HOST and METRICS_TOKEN (never commit .env)
+#   docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d
+#   Grafana http://localhost:3000 (dashboard "Escalation service"), Prometheus http://localhost:9090,
+#   Alertmanager http://localhost:9093.
+#
+# Prometheus scrapes https://$APP_HOST/metrics with the bearer token every $SCRAPE_INTERVAL (60s by default;
+# 15s only while recording the video, to stay inside Upstash's free command budget). The counters live in
+# Redis, so every scrape sees the global totals no matter which Vercel instance answers.
+# Alert flow: Prometheus rules -> Alertmanager -> dispatcher -> GitHub repository_dispatch -> retrain.yml.
+
+name: escalation-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    environment:
+      APP_HOST: ${APP_HOST:?set APP_HOST in monitoring/.env}
+      APP_SCHEME: ${APP_SCHEME:-https}
+      METRICS_TOKEN: ${METRICS_TOKEN:?set METRICS_TOKEN in monitoring/.env}
+      SCRAPE_INTERVAL: ${SCRAPE_INTERVAL:-60s}
+      SCRAPE_TIMEOUT: ${SCRAPE_TIMEOUT:-10s}   # Prometheus refuses a timeout longer than the interval
+    # Prometheus has no env expansion in its config: render the template, write the token to a file
+    # (so it never appears in the config or the process list), then start.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$METRICS_TOKEN" > /tmp/metrics_token
+        sed -e "s|__APP_HOST__|$$APP_HOST|g" -e "s|__APP_SCHEME__|$$APP_SCHEME|g" \
+            -e "s|__SCRAPE_INTERVAL__|$$SCRAPE_INTERVAL|g" -e "s|__SCRAPE_TIMEOUT__|$$SCRAPE_TIMEOUT|g" \
+            /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml
+        exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus \
+             --storage.tsdb.retention.time=15d --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml.tmpl:/etc/prometheus/prometheus.yml.tmpl:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]   # APP_HOST=host.docker.internal:8000 for a local server
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0
+    restart: unless-stopped
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports: ["127.0.0.1:9093:9093"]
+
+  dispatcher:
+    image: python:3.12-slim
+    restart: unless-stopped
+    environment:
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-ALiAdnan3/mlops-escalation-phase1}
+      GH_DISPATCH_PAT: ${GH_DISPATCH_PAT:-}        # empty = dry run: logs what it would send
+      DISPATCH_COOLDOWN_S: ${DISPATCH_COOLDOWN_S:-3600}
+    command: ["python", "-u", "/app/dispatcher.py"]
+    volumes:
+      - ./dispatcher/dispatcher.py:/app/dispatcher.py:ro
+    expose: ["8080"]
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/escalation.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus]
+
+volumes:
+  prometheus-data:
+  grafana-data:
