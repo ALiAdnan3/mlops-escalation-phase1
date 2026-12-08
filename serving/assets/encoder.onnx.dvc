@@ -1,0 +1,5 @@
+outs:
+- md5: ceb37c7dc94afd2b26eb04e8d7aee421
+  size: 132927995
+  hash: md5
+  path: encoder.onnx
