@@ -5,6 +5,7 @@ The model takes a DataFrame with a `query` column (or a list of strings) and ret
 Registry: `escalation-model`, new version -> stage `register.stage` (default Production) + alias `champion`;
 every other Staging/Production version is archived, except the one carrying alias `challenger`.
 Then loads it back from the registry and checks predictions against the local object.
+The servable object carries the KB ids and texts (so the serving layer can return the matched answers).
 Outputs : models/escalation_model.joblib (the servable object), reports/registry.json
 """
 from __future__ import annotations
@@ -53,7 +54,9 @@ def main() -> int:
         m = fcfg["embedding_models"][spec["model"]]
         embed = {"hf_id": m["hf_id"], "revision": str(m["revision"]), "query_prefix": m.get("query_prefix", ""),
                  "max_seq_length": int(fcfg["max_seq_length"])}
-    model = build_deployable(champ, store, embed, cfg["retrieval"]["top_k"])
+    validated = pd.read_parquet(fcfg["validated"], columns=["row_id", "response"])
+    texts = dict(zip(validated["row_id"], validated["response"]))      # KB texts travel with the head
+    model = build_deployable(champ, store, embed, cfg["retrieval"]["top_k"], texts=texts)
     mpath = Path(params["register"]["model"])
     mpath.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, mpath)

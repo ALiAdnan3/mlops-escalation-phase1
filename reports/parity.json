@@ -1,0 +1,26 @@
+{
+  "assets_problems": [],
+  "head_val_f1": 0.982423,
+  "report_val_f1": 0.982423,
+  "n": 500,
+  "cosine_min": 0.9999998807907104,
+  "cosine_mean": 1.0,
+  "prob_max_abs_diff": 0.0,
+  "decision_agreement": 1.0,
+  "top1_kb_agreement": 1.0,
+  "encode_ms_p50": 7.0,
+  "encode_ms_p95": 8.2,
+  "encoder": {
+    "int8": false,
+    "size_mb": 126.8
+  },
+  "head_file": "models/escalation_model.joblib",
+  "checks": {
+    "assets": true,
+    "head": true,
+    "cosine": true,
+    "prob": true,
+    "decision": true
+  },
+  "passed": true
+}

@@ -1,0 +1,23 @@
+{
+  "hf_id": "BAAI/bge-small-en-v1.5",
+  "revision": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a",
+  "query_prefix": "Represent this sentence for searching relevant passages: ",
+  "max_seq_length": 128,
+  "pooling": "cls",
+  "normalize": true,
+  "dim": 384,
+  "int8": false,
+  "opset": 17,
+  "size_mb": 126.8,
+  "sha256": {
+    "encoder.onnx": "e2c7490abbbcb37d0cb6ee6e227df4b0535d8db016d0ed06630b19152f169085",
+    "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+  },
+  "versions": {
+    "torch": "2.15.0+cpu",
+    "transformers": "4.50.3",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "tokenizers": "0.21.4"
+  }
+}
