@@ -123,6 +123,7 @@ def test_register_sets_challenger_and_leaves_champion_alone(world, tmp_path, mon
     assert str(client.get_model_version_by_alias("escalation-model", "challenger").version) == third["version"]
     assert version(first["version"]).current_stage == "Production"
     assert version(second["version"]).current_stage == "Archived"
+    assert "superseded" in version(second["version"]).tags["rejected"]
     assert version(third["version"]).current_stage == "Staging"
     assert version(third["version"]).tags["data_version"] == "abc"
     assert third["replaced_challenger"] == second["version"] and third["champion_version"] == first["version"]
