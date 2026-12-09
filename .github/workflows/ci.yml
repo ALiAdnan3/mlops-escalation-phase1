@@ -165,6 +165,8 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/pull-serving-assets   # ONNX encoder + tokenizer, else /predict is 503
+        with: { dagshub-token: "${{ secrets.DAGSHUB_TOKEN }}" }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
@@ -188,7 +190,11 @@ jobs:
         if: env.VERCEL_TOKEN != ''
         working-directory: build/vercel
         env:
-          VERCEL_ANALYZE_BUILD_OUTPUT: "1"
+          # The Python builder reads this from the BUILD process env (not from the pulled .env file),
+          # so `vercel build` in CI must get it here; the project setting alone only applies on Vercel.
+          VERCEL_SUPPORT_LARGE_FUNCTIONS: "1"
+          # No VERCEL_ANALYZE_BUILD_OUTPUT: that report hard-codes a 250 MB limit and fails the build,
+          # ignoring large functions. The du line below measures the function instead.
         run: |
           npm install --global vercel@66.6.0
           pip install "uv==0.13.13"   # vercel build needs uv when it runs outside Vercel
@@ -218,6 +224,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/pull-serving-assets   # ONNX encoder + tokenizer, else /predict is 503
+        with: { dagshub-token: "${{ secrets.DAGSHUB_TOKEN }}" }
       - name: docker build
         env: { DOCKER_BUILDKIT: "1" }
         run: docker build -f Dockerfile.serve -t escalation-serve:ci .
