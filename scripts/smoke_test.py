@@ -101,6 +101,23 @@ def wait_model(base: str, status: int, health: object, model_wait: float, delay:
     return status, health
 
 
+def call_ready(base: str, method: str, path: str, body: dict | None, wait: float, delay: float) -> tuple[int, object]:
+    """One request, repeated while it answers 503 for up to `wait` seconds.
+
+    On Vercel each new instance downloads its own head, so right after a deploy a request
+    can land on an instance that is still loading (503 "model not ready")."""
+    deadline = time.monotonic() + wait
+    status, out = request(base, method, path, body)
+    while status == 503 and time.monotonic() < deadline:
+        time.sleep(delay)
+        status, out = request(base, method, path, body)
+    return status, out
+
+
+def _detail(out: object) -> str:
+    return str(out.get("detail")) if isinstance(out, dict) and "detail" in out else ""
+
+
 def run(base: str, ui: bool = False, attempts: int = 10, delay: float = 3.0,
         model_wait: float = 0.0) -> list[tuple[str, bool, str]]:
     """-> [(check, passed, detail)]"""
@@ -117,19 +134,22 @@ def run(base: str, ui: bool = False, attempts: int = 10, delay: float = 3.0,
     if status != 200:
         return results  # the service is not up; the other checks would only repeat this failure
 
-    status, body = request(base, "POST", "/predict", {"query": QUERY})
-    errs = check_prediction(body) if status == 200 else [f"status={status}"]
+    status, body = call_ready(base, "POST", "/predict", {"query": QUERY}, model_wait, delay)
+    errs = check_prediction(body) if status == 200 else [f"status={status} {_detail(body)}".strip()]
     add("POST /predict returns a decision", not errs, "; ".join(errs) or
         f"escalate={body['escalate']} p={body['probability']:.3f} intent={body['intent']}")
 
     status, body = request(base, "POST", "/predict", {"query": "   "})
     add("POST /predict blank query is 422", status == 422, f"status={status}")
 
-    status, body = request(base, "POST", "/reply", {"query": QUERY, "fields": {"order_number": "A1002"}})
+    status, body = call_ready(base, "POST", "/reply", {"query": QUERY, "fields": {"order_number": "A1002"}},
+                              model_wait, delay)
     reply = body.get("reply") if isinstance(body, dict) else None
     ok = status == 200 and isinstance(reply, str) and reply.strip() != "" and "{{" not in reply
     add("POST /reply returns clean text", ok,
-        f"status={status} path={body.get('reply_path') if isinstance(body, dict) else '?'} reply={str(reply)[:80]!r}")
+        f"status={status} path={body.get('reply_path') if isinstance(body, dict) else '?'} "
+        f"fallback={body.get('fallback_reason') if isinstance(body, dict) else '?'} reply={str(reply)[:80]!r}"
+        + (f" detail={_detail(body)}" if _detail(body) else ""))
 
     status, _ = request(base, "GET", "/metrics")
     add("GET /metrics without token is 401", status == 401, f"status={status}")

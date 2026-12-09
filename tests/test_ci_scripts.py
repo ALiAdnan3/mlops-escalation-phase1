@@ -228,6 +228,14 @@ def test_smoke_model_wait_gives_up(monkeypatch):
     assert smoke_test.wait_model("http://x", 0, "refused", model_wait=5, delay=0.01) == (0, "refused")
 
 
+def test_smoke_retries_503_from_a_loading_instance(monkeypatch):
+    replies = iter([(503, {"detail": "model not ready"}), (503, {"detail": "model not ready"}), (200, {"ok": 1})])
+    monkeypatch.setattr(smoke_test, "request", lambda *a, **k: next(replies))
+    assert smoke_test.call_ready("http://x", "POST", "/reply", {}, wait=5, delay=0.01) == (200, {"ok": 1})
+    monkeypatch.setattr(smoke_test, "request", lambda *a, **k: (503, {"detail": "model not ready"}))
+    assert smoke_test.call_ready("http://x", "POST", "/reply", {}, wait=0, delay=0.01)[0] == 503
+
+
 def test_cd_smoke_waits_for_the_model():
     assert "--model-wait" in (ROOT / ".github/workflows/cd.yml").read_text(encoding="utf-8")
 
