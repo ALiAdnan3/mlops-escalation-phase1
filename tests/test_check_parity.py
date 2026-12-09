@@ -50,12 +50,27 @@ def test_run_checks_pass_on_tiny_noise_and_fail_on_shuffled():
     assert not bad["checks"]["cosine"] and not bad["checks"]["decision"]
 
 
-def test_run_checks_prob_threshold_is_enforced():
+def test_run_checks_reports_probability_differences_without_failing_on_them():
     rng = np.random.default_rng(1)
     w, a = rng.normal(size=16), _unit(rng, 100)
     shifted = a + 0.05 * _unit(rng, 100)
-    r = cp.run_checks(_Toy(w), [str(i) for i in range(100)], shifted, a, min_cos=0.0, max_dprob=1e-6, min_agree=0.0)
-    assert r["prob_max_abs_diff"] > 1e-6 and not r["checks"]["prob"]
+    r = cp.run_checks(_Toy(w), [str(i) for i in range(100)], shifted, a, min_cos=0.0, min_agree=0.0)
+    assert r["prob_max_abs_diff"] > 0.02 and r["prob_share_over_0_02"] > 0
+    assert set(r["checks"]) == {"cosine", "decision"} and all(r["checks"].values())
+
+
+def test_quality_checks_fail_below_benchmark_minus_tolerance():
+    rng = np.random.default_rng(2)
+    w, a = rng.normal(size=16), _unit(rng, 100)
+    model, qs = _Toy(w), [str(i) for i in range(100)]
+    y = (model.predict_proba(qs, a)[:, 1] >= 0.5).astype(int)       # the model is perfect on these labels
+    rules = np.where(y == 1, "R2", "R0")
+    bench = {"test": {"f1": 1.0, "recall_R2": 1.0, "pr_auc": 1.0},
+             "tolerances": {"f1": 0.005, "recall_R2": 0.01, "pr_auc": 0.005}}
+    report, ok = cp.quality_checks(model, qs, a, y, rules, bench)
+    assert all(ok.values()) and report["f1"]["value"] == 1.0
+    _, bad = cp.quality_checks(model, qs, -a, y, rules, bench)        # every decision inverted
+    assert not any(bad.values())
 
 
 # ---------------------------------------------------------------- CLI end to end
@@ -90,7 +105,14 @@ def world(tmp_path_factory):
     (root / "feat" / "tiny").mkdir(parents=True)
     np.save(root / "feat" / "tiny" / "queries_val.npy", cached)
     (root / "proc").mkdir()
-    pd.DataFrame({"query": qs, "label_escalate": y}).to_parquet(root / "proc" / "val.parquet")
+    frame = pd.DataFrame({"query": qs, "label_escalate": y, "label_rule": np.where(y == 1, "R2", "R0")})
+    frame.to_parquet(root / "proc" / "val.parquet")
+    frame.to_parquet(root / "proc" / "test.parquet")
+    from src.metrics import escalation_metrics
+    m = escalation_metrics(y, pred, head.predict_proba(qs, cached)[:, 1])
+    (root / "bench.json").write_text(json.dumps({
+        "test": {"f1": m["f1"], "pr_auc": m["pr_auc"], "recall_R2": float(pred[y == 1].mean())},
+        "tolerances": {"f1": 0.005, "recall_R2": 0.01, "pr_auc": 0.005}}))
     joblib.dump(head, root / "head.joblib")
     (root / "metrics.json").write_text(json.dumps({"val": {"f1": f1}}))
     params = {"features": {"output_dir": str(root / "feat"), "splits_dir": str(root / "proc"),
@@ -101,7 +123,8 @@ def world(tmp_path_factory):
 
 
 def _args(w, **over):
-    a = {"--params": str(w / "params.yaml"), "--assets": str(w / "assets"), "--n": "100"}
+    a = {"--params": str(w / "params.yaml"), "--assets": str(w / "assets"),
+         "--benchmark": str(w / "bench.json")}
     a.update(over)
     return [x for kv in a.items() for x in kv]
 
@@ -111,6 +134,7 @@ def test_cli_passes_and_writes_report(world, tmp_path, capsys):
     assert cp.main(_args(world, **{"--out": str(out)})) == 0
     rep = json.loads(out.read_text())
     assert rep["passed"] and all(rep["checks"].values()) and rep["cosine_min"] > 0.9999
+    assert rep["n"] == 120 and set(rep["quality_test"]) == {"f1", "recall_R2", "pr_auc"}   # default: all rows
     assert "check_parity: OK" in capsys.readouterr().out
 
 
@@ -131,6 +155,14 @@ def test_cli_detects_tampered_encoder_and_wrong_meta(world, tmp_path):
     with open(d / "encoder.onnx", "ab") as f:
         f.write(b"x")
     assert cp.main(_args(world, **{"--assets": str(d)})) == 1            # sha256 mismatch
+
+
+def test_cli_fails_when_quality_is_below_the_benchmark(world, tmp_path):
+    bench = json.loads((world / "bench.json").read_text())
+    bench["test"]["f1"] += 0.05
+    (tmp_path / "b.json").write_text(json.dumps(bench))
+    assert cp.main(_args(world, **{"--benchmark": str(tmp_path / "b.json")})) == 1
+    assert cp.main(_args(world, **{"--benchmark": str(tmp_path / "none.json")})) == 2
 
 
 def test_cli_detects_head_that_is_not_the_reported_model(world, tmp_path):

@@ -1,7 +1,7 @@
 """Export the pinned query encoder to ONNX for serving (no torch at serving time). Owner: C.
 
     python scripts/export_onnx.py              # fp32 -> serving/assets/{encoder.onnx, tokenizer.json, encoder_meta.json}
-    python scripts/export_onnx.py --int8       # dynamic int8 quantisation (smaller, must pass check_parity)
+    python scripts/export_onnx.py --int8       # weight-only int8 (smaller; what we ship; must pass check_parity)
 
 Model, revision and query prefix come from params.yaml (features.embedding_models.<--model>, default bge-small);
 the revision is the pinned commit. The graph returns last_hidden_state; CLS pooling and L2 normalisation
@@ -61,9 +61,77 @@ def export_model(model, out_path: Path, opset: int = 17) -> None:
                           opset_version=opset, dynamo=True, external_data=False)
 
 
-def quantize_int8(src: Path, dst: Path) -> None:
-    from onnxruntime.quantization import QuantType, quantize_dynamic
-    quantize_dynamic(str(src), str(dst), weight_type=QuantType.QInt8)
+def quantize_int8(src: Path, dst: Path, min_numel: int = 4096) -> None:
+    """Weight-only int8: every large fp32 2-D weight becomes int8 + one scale per output channel.
+
+    MatMul B (K, N)   -> int8 + DequantizeLinear(axis=1); ORT folds it to fp32 when the session loads.
+    Gather table (V, D) -> int8 rows; only the gathered rows are dequantised (Gather, Cast, Mul).
+    Activations stay fp32. (onnxruntime's dynamic quantisation also quantises activations and gave a min
+    cosine of 0.962 against torch on bge-small; this keeps the error to the weight rounding.)
+    """
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    m = onnx.load(str(src))
+    g = m.graph
+    uses: dict[str, list[tuple[str, int]]] = {}
+    for n in g.node:
+        for i, name in enumerate(n.input):
+            uses.setdefault(name, []).append((n.op_type, i))
+
+    def quant(arr: np.ndarray, axis: int):
+        """symmetric int8, one scale per index of `axis`."""
+        other = 1 - axis
+        absmax = np.abs(arr).max(axis=other)
+        scale = np.where(absmax > 0, absmax / 127.0, 1.0).astype(np.float32)
+        shape = [1, 1]
+        shape[axis] = -1
+        q = np.clip(np.round(arr / scale.reshape(shape)), -127, 127).astype(np.int8)
+        return q, scale
+
+    keep, new_init, gather_of, dq_nodes = [], [], {}, []
+    for init in g.initializer:
+        u = uses.get(init.name, [])
+        arr = numpy_helper.to_array(init) if init.data_type == TensorProto.FLOAT else None
+        if arr is None or arr.ndim != 2 or arr.size < min_numel or not u:
+            keep.append(init)
+            continue
+        if all(op == "Gather" and i == 0 for op, i in u):
+            q, scale = quant(arr, 0)
+            gather_of[init.name] = (init.name + "_q8", init.name + "_scale")
+        elif all(op == "MatMul" and i == 1 for op, i in u):
+            q, scale = quant(arr, 1)
+            dq_nodes.append(helper.make_node("DequantizeLinear", [init.name + "_q8", init.name + "_scale"],
+                                             [init.name], axis=1, name=init.name + "_dq"))
+        else:
+            keep.append(init)
+            continue
+        new_init += [numpy_helper.from_array(q, init.name + "_q8"), numpy_helper.from_array(scale, init.name + "_scale")]
+
+    nodes = []
+    for n in g.node:
+        if n.op_type == "Gather" and n.input[0] in gather_of:
+            q8, sc = gather_of[n.input[0]]
+            tag = n.name or n.output[0]
+            axis = next((a.i for a in n.attribute if a.name == "axis"), 0)
+            nodes += [
+                helper.make_node("Gather", [q8, n.input[1]], [tag + "_rows8"], axis=axis, name=tag + "_g8"),
+                helper.make_node("Cast", [tag + "_rows8"], [tag + "_rowsf"], to=TensorProto.FLOAT, name=tag + "_cast"),
+                helper.make_node("Gather", [sc, n.input[1]], [tag + "_s"], axis=0, name=tag + "_gs"),
+                helper.make_node("Unsqueeze", [tag + "_s", tag + "_ax"], [tag + "_su"], name=tag + "_unsq"),
+                helper.make_node("Mul", [tag + "_rowsf", tag + "_su"], list(n.output), name=tag + "_mul"),
+            ]
+            new_init.append(numpy_helper.from_array(np.array([-1], dtype=np.int64), tag + "_ax"))
+        else:
+            nodes.append(n)
+    del g.node[:]
+    g.node.extend(dq_nodes + nodes)
+    del g.initializer[:]
+    g.initializer.extend(keep + new_init)
+    if not any(o.domain in ("", "ai.onnx") and o.version >= 13 for o in m.opset_import):
+        raise SystemExit("quantize_int8: needs opset >= 13")
+    onnx.checker.check_model(m)
+    onnx.save(m, str(dst))
 
 
 def torch_reference(model, tokenizer_path: Path, texts: list[str], max_seq_length: int, prefix: str) -> np.ndarray:
@@ -104,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default="bge-small", help="key in params features.embedding_models")
     ap.add_argument("--out-dir", default="serving/assets")
     ap.add_argument("--params", default="params.yaml")
-    ap.add_argument("--int8", action="store_true", help="dynamic int8 quantisation of the weights")
+    ap.add_argument("--int8", action="store_true", help="weight-only int8 quantisation")
     ap.add_argument("--opset", type=int, default=17)
     ap.add_argument("--min-cos", type=float, default=0.999, help="export sanity check vs torch")
     a = ap.parse_args(argv)

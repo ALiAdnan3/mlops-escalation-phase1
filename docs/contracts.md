@@ -94,7 +94,8 @@ C, `serving/head.py`:
 def load_head(redis, mlflow_client=None) -> "Head":   # reads `champion`, downloads the artifact to /tmp if the version changed
 class Head:
     version: str; data_version: str; threshold: float
-    def score(self, emb: np.ndarray) -> dict: ...      # embeddings in, the /predict fields out (without latency)
+    def score(self, emb: np.ndarray, query: str) -> dict: ...   # /predict fields (without latency); length features need the query
+    def score_batch(self, queries: list[str], embs: np.ndarray) -> list[dict]: ...   # used by /explain
 ```
 C, `serving/drift.py`: see section 5.
  
@@ -121,13 +122,16 @@ Fewer than 50 rows -> `alert: false`, `window_size` shown.
 - `python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json` (C) registers alias `challenger`.
 - `python -m src.promote --out reports/promotion.json` (C) exit 0 promoted, 1 rejected (not an error).
 - `python -m src.rollback --out reports/rollback.json` (B) restores the previous version in registry + Redis `champion`.
-- `python scripts/check_parity.py` (C) exit non-zero if ONNX vs trained embeddings/decisions drift. B's CI runs it.
+- `python scripts/check_parity.py` (C) exit 0 pass, 1 fail, 2 inputs missing. B's CI runs it with no flags. It checks the ONNX
+  encoder (int8) against the training path: cosine >= 0.999 and identical decisions >= 99.5% on all val queries, and
+  test F1 / recall_R2 / PR-AUC within the tolerances of `benchmarks/production.json`. Probability differences are reported,
+  not gated.
 - `python scripts/canary.py --url <app> --n 100` (B) exit non-zero on error rate or decision disagreement.
  
 ## 7. Registry and naming
  
 Model `escalation-model`; alias `champion` = production, `challenger` = candidate; stages Production / Staging /
-Archived. The artifact inside a model version is the head, `model/escalation_model.joblib`.
+Archived. The artifact inside a model version is the head, `model/artifacts/escalation_model.joblib`.
 Prometheus metric names: `app_requests_total{route,status}`, `app_request_latency_seconds` (histogram),
 `app_predictions_total{label}`, `app_errors_total{type}`, `app_tool_calls_total{name}`,
 `app_llm_replies_total{result}`, `app_model_version_info{version}`, `app_drift_psi{feature}`, `app_drift_alert`.
