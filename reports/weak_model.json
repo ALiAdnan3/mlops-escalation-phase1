@@ -1,0 +1,19 @@
+{
+  "status": "registered",
+  "registered_model": "escalation-model",
+  "reason": "rollback drill only: trained on shuffled labels",
+  "metrics": {
+    "val": {
+      "precision": 0.251381,
+      "recall": 0.260248,
+      "f1": 0.255738,
+      "pr_auc": 0.264094,
+      "recall_R1": 0.156667,
+      "recall_R2": 0.247492,
+      "recall_R3": 0.337778
+    }
+  },
+  "data_version": "fe396e512f33",
+  "version": "6",
+  "run_id": "be94bdb78d3c4cdf9d5dc387527f09af"
+}
