@@ -287,3 +287,117 @@ def test_default_llm_reads_reasoning_effort(monkeypatch):
     assert reply.default_llm().reasoning_effort == "none"
     monkeypatch.setenv("LLM_REASONING_EFFORT", "")
     assert reply.default_llm().reasoning_effort is None       # cache keyed on the setting
+
+
+# ============================================================================ LangSmith tracing (optional)
+class _RecordingClient:
+    """Fake OpenAI client: records the kwargs of responses.create."""
+
+    def __init__(self, text="Your order is on its way."):
+        self.calls = []
+        outer = self
+
+        class Responses:
+            def create(self, **kw):
+                outer.calls.append(kw)
+                return type("R", (), {"output_text": text})()
+
+        self.responses = Responses()
+
+
+class _FakeTracer:
+    def __init__(self, fail=False):
+        self.flushes, self.fail = [], fail
+
+    def flush(self, timeout=None):
+        self.flushes.append(timeout)
+        if self.fail:
+            raise RuntimeError("langsmith down")
+
+
+@pytest.fixture
+def fake_langsmith(monkeypatch):
+    """A stand-in `langsmith` package: Client() and wrappers.wrap_openai, recording what they get."""
+    import sys
+    import types
+    seen = {}
+    pkg, wrappers = types.ModuleType("langsmith"), types.ModuleType("langsmith.wrappers")
+    pkg.Client = lambda: seen.setdefault("tracer", _FakeTracer())
+
+    def wrap_openai(client, tracing_extra=None):
+        seen["tracing_extra"] = tracing_extra
+        return client
+
+    wrappers.wrap_openai = wrap_openai
+    pkg.wrappers = wrappers
+    monkeypatch.setitem(sys.modules, "langsmith", pkg)
+    monkeypatch.setitem(sys.modules, "langsmith.wrappers", wrappers)
+    return seen
+
+
+@pytest.mark.parametrize("env", [{}, {"LANGSMITH_API_KEY": "k"}, {"LANGSMITH_TRACING": "true"},
+                                 {"LANGSMITH_TRACING": "false", "LANGSMITH_API_KEY": "k"}])
+def test_tracing_is_off_unless_flag_and_key(monkeypatch, fake_langsmith, env):
+    for k in ("LANGSMITH_API_KEY", "LANGSMITH_TRACING"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    c = object()
+    assert reply._maybe_trace(c, "m", None) == (c, None)
+    assert "tracing_extra" not in fake_langsmith
+
+
+def test_tracing_on_wraps_the_client_with_tags_and_metadata(monkeypatch, fake_langsmith):
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", "k")
+    c = object()
+    wrapped, tracer = reply._maybe_trace(c, "gpt-x", "none")
+    assert wrapped is c and tracer is fake_langsmith["tracer"]
+    extra = fake_langsmith["tracing_extra"]
+    assert extra["client"] is tracer and extra["tags"] == ["reply"]
+    assert extra["metadata"] == {"service": "escalation-service", "llm_model": "gpt-x", "reasoning_effort": "none"}
+
+
+def test_tracing_setup_failure_falls_back_to_untraced(monkeypatch):
+    import sys
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", "k")
+    monkeypatch.setitem(sys.modules, "langsmith", None)          # import fails
+    c = object()
+    assert reply._maybe_trace(c, "m", None) == (c, None)
+
+
+def test_traced_call_carries_request_metadata_and_flushes_bounded(r, monkeypatch):
+    monkeypatch.setenv("LANGSMITH_FLUSH_S", "0.25")
+    client = _RecordingClient()
+    llm = reply.OpenAIResponder("m", client=client)
+    llm.tracer = _FakeTracer()
+    p = {**pred(intent="track_order"), "model": {"version": "5", "data_version": "d"}}
+    out = reply.build_reply(p, {"order_number": "A1002"}, {"name": "order_status"}, r, llm=llm)
+    assert out["reply_path"] == "llm"
+    meta = client.calls[0]["langsmith_extra"]["metadata"]
+    assert meta == {"intent": "track_order", "escalate": False, "probability": 0.1, "model_version": "5",
+                    "tool": "order_status"}
+    assert "A1002" not in json.dumps(meta)                       # no customer identifiers in trace metadata
+    assert llm.tracer.flushes == [0.25]
+    assert reply.TRACE_META.get() is None                        # reset after the call
+
+
+def test_untraced_call_sends_no_langsmith_kwargs(r):
+    client = _RecordingClient()
+    llm = reply.OpenAIResponder("m", client=client)
+    assert reply.build_reply(pred(), {}, None, r, llm=llm)["reply_path"] == "llm"
+    assert "langsmith_extra" not in client.calls[0]              # the plain OpenAI client would reject it
+    llm.flush(1.0)                                               # no tracer: no-op
+
+
+def test_tracing_errors_never_change_the_reply(r, monkeypatch):
+    monkeypatch.setenv("LANGSMITH_FLUSH_S", "0")
+    client = _RecordingClient()
+    llm = reply.OpenAIResponder("m", client=client)
+    llm.tracer = _FakeTracer(fail=True)
+    assert reply.build_reply(pred(), {}, None, r, llm=llm)["reply_path"] == "llm"
+    assert llm.tracer.flushes == []                              # LANGSMITH_FLUSH_S=0: never waits
+    monkeypatch.setenv("LANGSMITH_FLUSH_S", "0.1")
+    assert reply.build_reply(pred(), {}, None, r, llm=llm)["reply_path"] == "llm"   # flush raises: swallowed
+    assert llm.tracer.flushes == [0.1]

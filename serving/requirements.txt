@@ -15,6 +15,7 @@ fastapi>=0.115
 pydantic>=2.7
 numpy
 openai==3.66.0      # reply.py OpenAI path (only imported when LLM_PROVIDER=openai)
+langsmith==0.16.10  # reply.py LLM tracing (only imported when LANGSMITH_TRACING=true and LANGSMITH_API_KEY are set)
 onnxruntime==1.32.0
 tokenizers==0.21.4
 upstash-redis==1.10.0   # serving/app.py Redis client (only imported when UPSTASH_REDIS_REST_URL/TOKEN are set)
