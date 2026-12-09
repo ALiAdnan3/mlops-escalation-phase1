@@ -1,0 +1,606 @@
+{
+ "source": "data/processed/test.parquet (clean test split, never trained on)",
+ "seed": 42,
+ "queries": [
+  {
+   "row_id": 3978,
+   "query": "i have lost bill #00108 can ya show it to me",
+   "intent": "check_invoice",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 21750,
+   "query": "I cannot inform of signup errors",
+   "intent": "registration_problems",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 20323,
+   "query": "have a problem with my kiey reset",
+   "intent": "recover_password",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 12625,
+   "query": "do ya deliver to {{Delivery City}}",
+   "intent": "delivery_options",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 545,
+   "query": "i cannot pay for my last item cancel order {{Order Number}}",
+   "intent": "cancel_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 15983,
+   "query": "need assistance receiving rebates of my money",
+   "intent": "get_refund",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 11536,
+   "query": "I don't need my standard account, help cancelling it",
+   "intent": "delete_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 16164,
+   "query": "I paid {{Currency Symbol}}{{Refund Amount}} for a product, is it possible to get a refund?",
+   "intent": "get_refund",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 17587,
+   "query": "I can't recerive the newsletter",
+   "intent": "newsletter_subscription",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 11329,
+   "query": "cancel premium acount",
+   "intent": "delete_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 22092,
+   "query": "i want assistance to leave a comment",
+   "intent": "review",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 21042,
+   "query": "help toinform of registration issues",
+   "intent": "registration_problems",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 6259,
+   "query": "help to check in which cases can I request my money back",
+   "intent": "check_refund_policy",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 2192,
+   "query": "I try to change the address",
+   "intent": "change_shipping_address",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 13415,
+   "query": "I don't know how to check when my parcel is going to arrive",
+   "intent": "delivery_period",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 7102,
+   "query": "help me to file a customer claim",
+   "intent": "complaint",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 1405,
+   "query": "how could I switch some products of order {{Order Number}}?",
+   "intent": "change_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 23053,
+   "query": "there are problems setting up a new delivery address",
+   "intent": "set_up_shipping_address",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 8961,
+   "query": "could uhelp me chat with somebody",
+   "intent": "contact_human_agent",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 26527,
+   "query": "help to know if there are any news on my restitution",
+   "intent": "track_refund",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 1279,
+   "query": "wanna edit purchgase {{Order Number}}",
+   "intent": "change_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 2200,
+   "query": "tell me about a shipping address modification",
+   "intent": "change_shipping_address",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 9854,
+   "query": "i do not know how i could speak to a damn person",
+   "intent": "contact_human_agent",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 25526,
+   "query": "I am trying to see the status of order {{Order Number}}",
+   "intent": "track_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 19623,
+   "query": "I'd like to shop some goddamn products can i get some hel",
+   "intent": "place_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 18439,
+   "query": "the payment failed, how to report an error with payment?",
+   "intent": "payment_issue",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 8438,
+   "query": "I don't know what to do to speak with cusstomer service",
+   "intent": "contact_customer_service",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 1204,
+   "query": "problem with changing some products of purchase {{Order Number}}",
+   "intent": "change_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 18639,
+   "query": "payment issue",
+   "intent": "payment_issue",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 20759,
+   "query": "what do i need to do to reover my account pin",
+   "intent": "recover_password",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 18354,
+   "query": "how do I report issues with online paymnets?",
+   "intent": "payment_issue",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 12982,
+   "query": "i want help to check when wqill my package arrive",
+   "intent": "delivery_period",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 1185,
+   "query": "I can't remove an item from purchase {{Order Number}}",
+   "intent": "change_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 11279,
+   "query": "i do not knoww what i need to do to close the {{Account Type}} account",
+   "intent": "delete_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 25374,
+   "query": "can ya help me tracking order {{Order Number}}",
+   "intent": "track_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 11884,
+   "query": "removing premium account",
+   "intent": "delete_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 8146,
+   "query": "i have to call customer support can uhelp me",
+   "intent": "contact_customer_service",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 6313,
+   "query": "help to see in which cases can i ask for my money back",
+   "intent": "check_refund_policy",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 10268,
+   "query": "i have a question about creating a {{Account Category}} account",
+   "intent": "create_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 17990,
+   "query": "need assistance solving a problem with online payment",
+   "intent": "payment_issue",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 933,
+   "query": "prfoblems with cancelling order {{Order Number}}",
+   "intent": "cancel_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 20185,
+   "query": "where can i find information about a lost pwd",
+   "intent": "recover_password",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 11743,
+   "query": "i need assistance cancelling my platinum account",
+   "intent": "delete_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 26384,
+   "query": "I am waiting for a reimbursement of {{Currency Symbol}}{{Refund Amount}}",
+   "intent": "track_refund",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 7382,
+   "query": "i want help filing a damn customer claim against ur business",
+   "intent": "complaint",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 24631,
+   "query": "i have to use the gold account help  me",
+   "intent": "switch_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 25084,
+   "query": "I'd like to see order {{Order Number}} current status will  uhelp me",
+   "intent": "track_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 7306,
+   "query": "help me to file a customer claim gaainst your organization",
+   "intent": "complaint",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 26414,
+   "query": "help me seeing if there are any news on my reimbursement",
+   "intent": "track_refund",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 11466,
+   "query": "clsoe platinum account",
+   "intent": "delete_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 16904,
+   "query": "i cannot subscribe to the newsltter",
+   "intent": "newsletter_subscription",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 24381,
+   "query": "I have to change to the platinum account, how do I do it?",
+   "intent": "switch_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 11423,
+   "query": "I never use the pro account, I want to delete it",
+   "intent": "delete_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 6860,
+   "query": "am I entitled to a reimbursement?",
+   "intent": "check_refund_policy",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 7640,
+   "query": "I don't know how to file a consumer complaint",
+   "intent": "complaint",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 3704,
+   "query": "can ushow me hte cancellation fees",
+   "intent": "check_cancellation_fee",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 9219,
+   "query": "you are not helpful, can I speak with a person?",
+   "intent": "contact_human_agent",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 14599,
+   "query": "need to change the info on my user account",
+   "intent": "edit_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 4543,
+   "query": "see invoices fromMs. Hawkings",
+   "intent": "check_invoice",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 10468,
+   "query": "I'm not ergistered help me opening a {{Account Category}} account",
+   "intent": "create_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 21423,
+   "query": "i cannot open an acconut help me inform of a signup issue",
+   "intent": "registration_problems",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 4655,
+   "query": "hepp seeing the bill from {{Person Name}}",
+   "intent": "check_invoice",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 25386,
+   "query": "how to see order {{Order Number}} fucking current status?",
+   "intent": "track_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 10469,
+   "query": "have a problem with creating my platinum account",
+   "intent": "create_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 12527,
+   "query": "give me information about the options for shipping",
+   "intent": "delivery_options",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 16651,
+   "query": "wjen am i getting a compensation of money",
+   "intent": "get_refund",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 14543,
+   "query": "what do i have to do to edit my goddamn profile",
+   "intent": "edit_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 23126,
+   "query": "where could i submit a goddamn secondary delivery address",
+   "intent": "set_up_shipping_address",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 19123,
+   "query": "need help to place an oredr",
+   "intent": "place_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 611,
+   "query": "i want assistance to cancel order {{Order Number}}",
+   "intent": "cancel_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 20223,
+   "query": "problems with my pass reset",
+   "intent": "recover_password",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 5444,
+   "query": "can ya help me seieng ur allowed payment methods",
+   "intent": "check_payment_methods",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 10162,
+   "query": "wanna create a {{Account Category}} account",
+   "intent": "create_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 15136,
+   "query": "i do not know whati need to do to download bill #37777",
+   "intent": "get_invoice",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 25038,
+   "query": "where do I track purchase {{Order Number}}?",
+   "intent": "track_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 369,
+   "query": "I do not want purchase {{Order Number}}",
+   "intent": "cancel_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 3207,
+   "query": "i want help to check the early exit penalties",
+   "intent": "check_cancellation_fee",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 5887,
+   "query": "I do not know how to check your payment methods",
+   "intent": "check_payment_methods",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 21450,
+   "query": "i want assistance informing of an error with bloody sign-up",
+   "intent": "registration_problems",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 12232,
+   "query": "can you help me see what shipment methods you offer?",
+   "intent": "delivery_options",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 6311,
+   "query": "need help to see in which cases can I request my money bac",
+   "intent": "check_refund_policy",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 10477,
+   "query": "could utell me more abouut creating a {{Account Type}} account",
+   "intent": "create_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 19614,
+   "query": "I do not know how I can purchase an article",
+   "intent": "place_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 9094,
+   "query": "ii have got to chat with an operator",
+   "intent": "contact_human_agent",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 24388,
+   "query": "i dont know how to change to the platinum account",
+   "intent": "switch_account",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 1921,
+   "query": "updateorder {{Order Number}}",
+   "intent": "change_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 22548,
+   "query": "help writing a review for your company",
+   "intent": "review",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 22758,
+   "query": "I want to submit my feeddback for your company",
+   "intent": "review",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 22438,
+   "query": "can you help me tyo send my feedback for a service?",
+   "intent": "review",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 25550,
+   "query": "can you show me the status of order {{Order Number}}?",
+   "intent": "track_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 26742,
+   "query": "I am waiting for a reimbursement of {{Refund Amount}} dollras",
+   "intent": "track_refund",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 23041,
+   "query": "my new delivery address isn't valid, what should I do?",
+   "intent": "set_up_shipping_address",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 306,
+   "query": "help cancelling my bloody purchase",
+   "intent": "cancel_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 14548,
+   "query": "wanna modify my user account how do i do it",
+   "intent": "edit_account",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 9535,
+   "query": "I want help contacting a person",
+   "intent": "contact_human_agent",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 20291,
+   "query": "wherer to restore the pwd of my user profile",
+   "intent": "recover_password",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 13119,
+   "query": "is it possible to see how soon can I expect the order?",
+   "intent": "delivery_period",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 21968,
+   "query": "I havegot to leave a review for your company",
+   "intent": "review",
+   "label_escalate": 1
+  },
+  {
+   "row_id": 255,
+   "query": "I need assistance to cancel order {{Order Number}}",
+   "intent": "cancel_order",
+   "label_escalate": 0
+  },
+  {
+   "row_id": 14339,
+   "query": "assistance updating the info included on my user account",
+   "intent": "edit_account",
+   "label_escalate": 0
+  }
+ ]
+}

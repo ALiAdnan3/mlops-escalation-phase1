@@ -1,6 +1,5 @@
-"""Pin the Python signatures (contracts section 4/5) and the STUB behaviour of the gate (check_parity is real since P2)."""
+"""Pin the Python signatures (contracts section 4/5) and the CLI basics of the gate and check_parity."""
 import inspect
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -50,13 +49,6 @@ def test_tools_contract():
 
 def _run(args):
     return subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True, timeout=60)
-
-
-def test_gate_stub_prints_stub_and_writes_report(tmp_path):
-    out = tmp_path / "gate.json"
-    r = _run(["-m", "src.gate", "--candidate", "x.joblib", "--benchmark", "b.json", "--out", str(out)])
-    assert r.returncode == 0 and "STUB" in r.stdout
-    assert json.loads(out.read_text())["stub"] is True
 
 
 def test_gate_requires_arguments():
