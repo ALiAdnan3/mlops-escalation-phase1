@@ -8,9 +8,9 @@
   "dim": 384,
   "int8": false,
   "opset": 17,
-  "size_mb": 126.8,
+  "size_mb": 63.5,
   "sha256": {
-    "encoder.onnx": "e2c7490abbbcb37d0cb6ee6e227df4b0535d8db016d0ed06630b19152f169085",
+    "encoder.onnx": "36d973959b444b40cfb096573033da3e96655749ff6f07dc94ad7853e5884ffa",
     "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
   },
   "versions": {
@@ -19,5 +19,6 @@
     "onnx": "1.23.2",
     "onnxruntime": "1.32.0",
     "tokenizers": "0.21.4"
-  }
+  },
+  "weights": "fp16"
 }
