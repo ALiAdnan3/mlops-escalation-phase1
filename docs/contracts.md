@@ -18,7 +18,7 @@ Rule: one branch per package, PR into `main`, the other person approves. Nobody 
  
 ## 2. HTTP API (served by C's `serving/app.py`, consumed by B's UI, canary and traffic replay)
  
-Errors: bad input -> `422 {"detail": ...}`; rate limited -> `429`; head not loaded -> `503 {"detail":"model not ready"}`.
+Errors: bad input -> `422 {"detail": ...}`; rate limited -> `429` (reserved: no API rate limit is implemented yet); head not loaded -> `503 {"detail":"model not ready"}`.
 Never `500` for malformed input. `query`: string, 1 to 500 characters.
  
 `POST /predict` `{"query": str}` ->
@@ -63,7 +63,7 @@ Never `500` for malformed input. `query`: string, 1 to 500 characters.
 | `window` | list | newest first, `LPUSH` + `LTRIM 0 199`; each item a JSON row (section 5) |
 | `feedback` | list | JSON rows from `/feedback` |
 | `llm_calls:<YYYY-MM-DD>` | int | daily OpenAI call counter, TTL 2 days |
-| `rl:<ip>:<minute>` | int | per-IP rate counter, TTL 120 s |
+| `rl:<ip>:<minute>` | int | reserved for a per-IP API rate limit, not implemented |
 | `llm_rl:<ip>:<YYYYMMDDHHMM>` | int | per-IP LLM call counter for `/reply` (cap `LLM_PER_IP_PER_MIN`), TTL 120 s; written by B's `reply.py`, separate from `rl:` so it never double-counts the API rate limit |
  
 `metrics` hash fields: `req:<route>:<status>`; `lat:<route>:<le>` (cumulative buckets, `le` in
