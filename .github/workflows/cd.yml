@@ -70,6 +70,12 @@ jobs:
         with: { node-version: "24" }
       - run: npm install --global vercel@66.6.0 && pip install "uv==0.13.13"   # vercel build needs uv outside Vercel
 
+      - name: Record the deployment production serves now (the rollback target)
+        id: prev
+        # REST API, not `vercel rollback`: with our team-scoped token the CLI failed ("User not found").
+        # Never blocks a deploy: without it the rollback step prints the manual steps instead.
+        run: python scripts/vercel_prod.py current --github-output || echo "::warning::Could not read the current production deployment; automatic rollback will not be possible."
+
       - name: vercel build + deploy --prebuilt --prod
         id: deploy
         working-directory: build/vercel
@@ -87,16 +93,28 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed: $url"
 
+      - name: Wait until the production URL serves the new deployment
+        # `vercel deploy --prod` can return before the alias moves; a smoke test then tests the old deployment.
+        if: env.APP_URL != ''
+        run: python scripts/vercel_prod.py wait-alias --host "$APP_URL" --deployment "${{ steps.deploy.outputs.url }}" --timeout 180
+
       - name: Smoke test the live service
         run: python scripts/smoke_test.py --url "${APP_URL:-${{ steps.deploy.outputs.url }}}" --ui --attempts 15 --delay 4
 
       - name: Roll back to the previous deployment if the smoke test failed
         if: failure() && steps.deploy.outcome == 'success'
         timeout-minutes: 3
-        working-directory: build/vercel
+        working-directory: build/vercel   # linked project, for the CLI fallback
+        env:
+          PREV_ID: ${{ steps.prev.outputs.id }}
+          PREV_URL: ${{ steps.prev.outputs.url }}
         run: |
-          vercel rollback --token="$VERCEL_TOKEN" \
-            || echo "::error::Automatic rollback failed. Roll back by hand in the Vercel dashboard (Deployments > Instant Rollback)."
+          if [ -z "$PREV_ID" ] || [ -z "$APP_URL" ]; then
+            echo "::error::Automatic rollback impossible (previous deployment unknown or APP_URL unset). Roll back by hand: Vercel dashboard > Deployments > Instant Rollback."
+            exit 1
+          fi
+          echo "Restoring $PREV_URL ($PREV_ID)"
+          python ../../scripts/vercel_prod.py restore --host "$APP_URL" --to "$PREV_ID" --url "$PREV_URL"
 
       - name: Summary
         if: always()
@@ -105,6 +123,7 @@ jobs:
             echo "## Deploy"
             echo "- Deployment: ${{ steps.deploy.outputs.url || 'not deployed' }}"
             echo "- Production URL: ${APP_URL:-not set (repository variable APP_URL)}"
+            echo "- Previous production deployment (rollback target): ${{ steps.prev.outputs.url || 'unknown' }}"
             echo "- Function size (uncompressed, du): $(cut -f1 build/vercel/size.txt 2>/dev/null || echo 'not built')"
             echo '```'
             grep -iE "large function|exceeds|error" build/vercel/build.log 2>/dev/null | tail -n 10 || echo "no build log"
