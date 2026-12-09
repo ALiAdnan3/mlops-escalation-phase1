@@ -47,8 +47,11 @@ def _pipeline(redis):
 
 
 def _execute(pipe):
-    """redis-py calls it execute(); upstash_redis calls it exec()."""
-    return pipe.execute() if hasattr(pipe, "execute") else pipe.exec()
+    """upstash_redis runs a pipeline with exec(); redis-py and fakeredis with execute().
+
+    Check exec() first: upstash_redis's Pipeline also has execute(command), a different method
+    (send one raw command), so calling execute() on it raises TypeError and nothing is written."""
+    return pipe.exec() if hasattr(pipe, "exec") else pipe.execute()
 
 
 def _text(x) -> str:

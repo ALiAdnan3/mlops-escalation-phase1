@@ -198,3 +198,39 @@ def test_metrics_endpoint_end_to_end(r, monkeypatch):
     text = c.get("/metrics", headers={"Authorization": "Bearer t"}).text
     reqs = dict(((s[0]["route"], s[0]["status"]), s[1]) for s in samples(text, "app_requests_total"))
     assert reqs[("/predict", "200")] == 1 and reqs[("/predict", "422")] == 1
+
+
+class UpstashLikePipeline:
+    """Shape of upstash_redis.client.Pipeline: queued commands run on exec(); execute(command) is a different
+    method that sends one raw command. Calling execute() with no argument is the bug this guards against."""
+
+    def __init__(self, r):
+        self.pipe = r.pipeline(transaction=False)
+
+    def __getattr__(self, name):
+        def queue(*a, **k):
+            getattr(self.pipe, name)(*a, **k)
+            return self
+        return queue
+
+    def execute(self, command):
+        raise AssertionError("execute(command) is not how upstash_redis runs a pipeline")
+
+    def exec(self):
+        return self.pipe.execute()
+
+
+class UpstashLikeRedis:
+    def __init__(self, r):
+        self.r = r
+
+    def pipeline(self):          # no transaction= keyword, like upstash_redis
+        return UpstashLikePipeline(self.r)
+
+
+def test_record_request_with_an_upstash_style_pipeline(r):
+    telemetry.record_request(UpstashLikeRedis(r), "/predict", 200, 0.12,
+                             row={"qlen_tokens": 3}, prediction={"escalate": False})
+    assert r.hget(telemetry.METRICS_KEY, "req:/predict:200") == "1"
+    assert r.hget(telemetry.METRICS_KEY, "pred:keep") == "1"
+    assert r.llen(telemetry.WINDOW_KEY) == 1
