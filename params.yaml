@@ -110,3 +110,10 @@ register:
   stage: Production                # alias `champion` = production; older Staging/Production versions are archived
   model: models/escalation_model.joblib
   report: reports/registry.json
+
+# Drifted data for the closed loop (scripts/simulate_drift.py, Member C)
+drift:
+  scenario: mixed                  # a scenario of scripts/simulate_traffic.py
+  seed: 42
+  output_dir: data/drift
+  manifest: reports/drift_data.json

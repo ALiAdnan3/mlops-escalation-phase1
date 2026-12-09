@@ -181,3 +181,20 @@ stages:
       - models/escalation_model.joblib
       - reports/registry.json:
           cache: false
+
+  simulate_drift:                           # Member C: drifted val (feedback) and test for retrain/promote
+    cmd: python scripts/simulate_drift.py
+    deps:
+      - scripts/simulate_drift.py
+      - scripts/simulate_traffic.py
+      - data/processed/val.parquet
+      - data/processed/test.parquet
+    params:
+      - drift
+    outs:
+      - data/drift/feedback_train.parquet
+      - data/drift/feedback_val.parquet
+      - data/drift/test_drift.parquet
+    metrics:
+      - reports/drift_data.json:
+          cache: false
