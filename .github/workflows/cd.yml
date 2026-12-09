@@ -61,22 +61,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with: { python-version: "3.12" }
 
-      - name: dvc pull the serving assets (ONNX encoder, tokenizer, ...)
-        run: |
-          targets=$(python - <<'EOF'
-          import pathlib, yaml
-          t = [o["path"] for st in yaml.safe_load(open("dvc.lock"))["stages"].values() for o in st.get("outs", [])
-               if o["path"].startswith("serving/assets")]
-          t += [str(p) for p in pathlib.Path("serving/assets").glob("**/*.dvc")]
-          print(" ".join(t))
-          EOF
-          )
-          if [ -z "$targets" ]; then echo "No DVC-tracked serving assets yet; nothing to pull."; exit 0; fi
-          [ -n "$DAGSHUB_TOKEN" ] || { echo "::error::DAGSHUB_TOKEN secret missing"; exit 1; }
-          pip install dvc==3.58.0 dvc-s3==3.2.0 pathspec==0.12.1 boto3==1.43.117 aiobotocore==3.10.0 s3fs==2026.9.0
-          dvc remote modify origin --local access_key_id "$DAGSHUB_TOKEN"
-          dvc remote modify origin --local secret_access_key "$DAGSHUB_TOKEN"
-          dvc pull $targets
+      - uses: ./.github/actions/pull-serving-assets   # ONNX encoder + tokenizer (shared with ci.yml)
+        with: { dagshub-token: "${{ secrets.DAGSHUB_TOKEN }}" }
 
       - name: Assemble the bundle
         run: python scripts/vercel_bundle.py --out build/vercel
@@ -134,6 +120,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/pull-serving-assets   # the image must contain the encoder
+        with: { dagshub-token: "${{ secrets.DAGSHUB_TOKEN }}" }
       - name: Image name
         id: img
         run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-serve" >> "$GITHUB_OUTPUT"
