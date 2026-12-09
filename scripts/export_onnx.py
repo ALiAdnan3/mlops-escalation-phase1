@@ -2,6 +2,13 @@
 
     python scripts/export_onnx.py              # fp32 -> serving/assets/{encoder.onnx, tokenizer.json, encoder_meta.json}
     python scripts/export_onnx.py --int8       # weight-only int8 (smaller; what we ship; must pass check_parity)
+    python scripts/export_onnx.py --fp16-weights                       # fp16 storage, fp32 compute (half size)
+    python scripts/export_onnx.py --fp16-weights --from-onnx serving/assets/encoder.onnx   # convert, no torch
+
+--fp16-weights is the lossless alternative to --int8 if the parity gate ever needs exact probabilities: large
+weights are stored as fp16 and a Cast node turns each back into fp32 when the session loads, so every operator
+still computes in fp32. For bge-small every weight is already an exact fp16 value (identical embeddings,
+63.5 MB, under Vercel's 100 MB CLI upload limit).
 
 Model, revision and query prefix come from params.yaml (features.embedding_models.<--model>, default bge-small);
 the revision is the pinned commit. The graph returns last_hidden_state; CLS pooling and L2 normalisation
@@ -134,6 +141,40 @@ def quantize_int8(src: Path, dst: Path, min_numel: int = 4096) -> None:
     onnx.save(m, str(dst))
 
 
+def fp16_weights(src: Path, dst: Path, min_elems: int = 1024) -> int:
+    """Store every fp32 initializer with >= min_elems values as fp16 + a Cast back to fp32 (half the file size,
+    fp32 compute). Small tensors (biases, LayerNorm) stay fp32. Returns the number of tensors converted."""
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    m = onnx.load(str(src))
+    g = m.graph
+    used_in_subgraphs = any(a.type in (onnx.AttributeProto.GRAPH, onnx.AttributeProto.GRAPHS)
+                            for n in g.node for a in n.attribute)
+    if used_in_subgraphs:
+        raise ValueError("graph has subgraphs (If/Loop); fp16_weights only handles flat graphs")
+    graph_inputs = {i.name for i in g.input}
+    keep, casts = [], []
+    for init in g.initializer:
+        n = int(np.prod(init.dims)) if len(init.dims) else 1
+        if init.data_type == TensorProto.FLOAT and n >= min_elems and init.name not in graph_inputs:
+            half = numpy_helper.to_array(init).astype(np.float16)
+            new = numpy_helper.from_array(half, init.name + "__fp16")
+            keep.append(new)
+            casts.append(helper.make_node("Cast", [new.name], [init.name], to=TensorProto.FLOAT,
+                                          name=init.name + "__to_fp32"))
+        else:
+            keep.append(init)
+    del g.initializer[:]
+    g.initializer.extend(keep)
+    nodes = list(g.node)
+    del g.node[:]
+    g.node.extend(casts + nodes)          # casts first: graph stays topologically sorted
+    onnx.checker.check_model(m)
+    onnx.save(m, str(dst))
+    return len(casts)
+
+
 def torch_reference(model, tokenizer_path: Path, texts: list[str], max_seq_length: int, prefix: str) -> np.ndarray:
     """CLS + L2 embeddings from the torch model with the same tokenizer file (export sanity check)."""
     import torch
@@ -153,7 +194,7 @@ def torch_reference(model, tokenizer_path: Path, texts: list[str], max_seq_lengt
 
 
 def build_meta(cfg: dict, enc_path: Path, tok_path: Path, int8: bool, opset: int, max_seq_length: int,
-               dim: int) -> dict:
+               dim: int, fp16: bool = False) -> dict:
     import importlib.metadata as md
     vers = {}
     for pkg in ("torch", "transformers", "onnx", "onnxruntime", "tokenizers"):
@@ -163,8 +204,52 @@ def build_meta(cfg: dict, enc_path: Path, tok_path: Path, int8: bool, opset: int
             vers[pkg] = None
     return {"hf_id": cfg["hf_id"], "revision": str(cfg["revision"]), "query_prefix": cfg.get("query_prefix", ""),
             "max_seq_length": max_seq_length, "pooling": "cls", "normalize": True, "dim": dim, "int8": bool(int8),
+            "weights": "int8" if int8 else ("fp16" if fp16 else "fp32"),
             "opset": opset, "size_mb": round(enc_path.stat().st_size / 2**20, 1),
             "sha256": {"encoder.onnx": sha256(enc_path), "tokenizer.json": sha256(tok_path)}, "versions": vers}
+
+
+def convert_existing(src: Path, out: Path, cfg: dict, max_seq: int, min_cos: float) -> int:
+    """--fp16-weights --from-onnx: convert an fp32 graph already exported by this script, without torch.
+    Sanity check: embeddings of SAMPLE_TEXTS vs the fp32 graph. encoder_meta.json keeps the export's fields
+    (model, revision, torch/transformers versions) and gets the new weights / size / sha256."""
+    import importlib.metadata as md
+
+    from serving.onnx_encoder import ENCODER_FILE, META_FILE, TOKENIZER_FILE, OnnxEncoder
+
+    tok_path, enc_path, meta_path = out / TOKENIZER_FILE, out / ENCODER_FILE, out / META_FILE
+    if not (tok_path.exists() and meta_path.exists()):
+        print(f"export_onnx: {tok_path} and {meta_path} must exist (dvc pull serving/assets first)", file=sys.stderr)
+        return 2
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if meta.get("weights", "int8" if meta.get("int8") else "fp32") != "fp32":
+        print(f"export_onnx: {src} is not an fp32 export (meta weights={meta.get('weights')})", file=sys.stderr)
+        return 2
+    prefix = cfg.get("query_prefix", "")
+    fp32_copy = out / "_fp32.onnx"
+    shutil.copyfile(src, fp32_copy)                 # src may be enc_path itself
+    try:
+        ref = OnnxEncoder(fp32_copy, tok_path, max_seq, prefix).encode(SAMPLE_TEXTS)
+        n = fp16_weights(fp32_copy, enc_path)
+    finally:
+        fp32_copy.unlink(missing_ok=True)
+    got = OnnxEncoder(enc_path, tok_path, max_seq, prefix).encode(SAMPLE_TEXTS)
+    cos = (ref * got).sum(axis=1)
+    print(f"export_onnx: fp16 weights for {n} tensors; sanity cosine vs fp32 graph: min {cos.min():.6f}")
+    if cos.min() < min_cos:
+        print(f"export_onnx: FAILED sanity check (min cosine {cos.min():.6f} < {min_cos})", file=sys.stderr)
+        return 1
+    meta.update(weights="fp16", size_mb=round(enc_path.stat().st_size / 2**20, 1))
+    meta["sha256"] = {"encoder.onnx": sha256(enc_path), "tokenizer.json": sha256(tok_path)}
+    for pkg in ("onnx", "onnxruntime"):
+        try:
+            meta.setdefault("versions", {})[pkg] = md.version(pkg)
+        except md.PackageNotFoundError:
+            pass
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"export_onnx: {enc_path} {meta['size_mb']} MB, meta -> {meta_path}")
+    print("next: python scripts/check_parity.py ; dvc add serving/assets/encoder.onnx")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -173,6 +258,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", default="serving/assets")
     ap.add_argument("--params", default="params.yaml")
     ap.add_argument("--int8", action="store_true", help="weight-only int8 quantisation")
+    ap.add_argument("--fp16-weights", action="store_true", help="fp16 weight storage, fp32 compute (half size)")
+    ap.add_argument("--from-onnx", default=None,
+                    help="with --fp16-weights: convert this existing fp32 ONNX instead of exporting (no torch); "
+                         "the sanity check then compares with that fp32 graph")
     ap.add_argument("--opset", type=int, default=17)
     ap.add_argument("--min-cos", type=float, default=0.999, help="export sanity check vs torch")
     a = ap.parse_args(argv)
@@ -184,6 +273,12 @@ def main(argv: list[str] | None = None) -> int:
     max_seq = int(params["features"]["max_seq_length"])
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    if a.int8 and a.fp16_weights:
+        ap.error("choose one of --int8 and --fp16-weights")
+    if a.from_onnx:
+        if not a.fp16_weights:
+            ap.error("--from-onnx is only for --fp16-weights")
+        return convert_existing(Path(a.from_onnx), out, cfg, max_seq, a.min_cos)
 
     import transformers
     from huggingface_hub import hf_hub_download
@@ -200,6 +295,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.int8:
         quantize_int8(tmp, enc_path)
         tmp.unlink()
+    elif a.fp16_weights:
+        print(f"export_onnx: fp16 weights for {fp16_weights(tmp, enc_path)} tensors")
+        tmp.unlink()
     else:
         tmp.replace(enc_path)
 
@@ -207,11 +305,12 @@ def main(argv: list[str] | None = None) -> int:
     ref = torch_reference(model, tok_path, SAMPLE_TEXTS, max_seq, prefix)
     got = OnnxEncoder(enc_path, tok_path, max_seq, prefix).encode(SAMPLE_TEXTS)
     cos = (ref * got).sum(axis=1)
-    print(f"export_onnx: sanity cosine vs torch: min {cos.min():.6f} ({'int8' if a.int8 else 'fp32'})")
+    kind = "int8" if a.int8 else ("fp16 weights" if a.fp16_weights else "fp32")
+    print(f"export_onnx: sanity cosine vs torch: min {cos.min():.6f} ({kind})")
     if cos.min() < a.min_cos:
         print(f"export_onnx: FAILED sanity check (min cosine {cos.min():.6f} < {a.min_cos})", file=sys.stderr)
         return 1
-    meta = build_meta(cfg, enc_path, tok_path, a.int8, a.opset, max_seq, int(got.shape[1]))
+    meta = build_meta(cfg, enc_path, tok_path, a.int8, a.opset, max_seq, int(got.shape[1]), fp16=a.fp16_weights)
     (out / META_FILE).write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"export_onnx: {enc_path} {meta['size_mb']} MB, meta -> {out / META_FILE}")
     print("next: python scripts/check_parity.py ; dvc add serving/assets/encoder.onnx serving/assets/tokenizer.json")
