@@ -243,6 +243,11 @@ def test_manager_checks_redis_at_most_every_refresh_s(redis, tmp_path):
     assert mgr.current().version == "1"                                     # not due yet
 
 
+def test_default_refresh_is_shorter_than_the_canary_wait(monkeypatch):
+    monkeypatch.delenv("HEAD_REFRESH_S", raising=False)
+    assert headmod.manager_from_env().refresh_s == headmod.REFRESH_S < 10
+
+
 def test_manager_keeps_previous_head_when_refresh_fails(redis, tmp_path):
     reg = FakeRegistry({"1": make_model(0)})
     champ(redis, "1")

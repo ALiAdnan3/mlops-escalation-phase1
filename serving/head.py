@@ -29,6 +29,7 @@ log = logging.getLogger("serving.head")
 MODEL_NAME = "escalation-model"
 HEAD_FILE = "escalation_model.joblib"
 DEFAULT_CACHE = "/tmp/escalation-head"
+REFRESH_S = 5.0   # keep below retrain.yml's 10 s wait: the canary expects the new version right after it
 _INTENTS = ["complaint", "contact_human_agent", "payment_issue", "track_order", "cancel_order", "track_refund"]
 
 
@@ -154,7 +155,7 @@ class HeadManager:
     On a failed refresh the previous head keeps serving; with no head yet `current()` returns None (503).
     """
 
-    def __init__(self, redis=None, registry=None, cache_dir: str | Path = DEFAULT_CACHE, refresh_s: float = 30.0,
+    def __init__(self, redis=None, registry=None, cache_dir: str | Path = DEFAULT_CACHE, refresh_s: float = REFRESH_S,
                  static: Head | None = None, name: str = MODEL_NAME, retry_s: float = 10.0):
         self.redis, self.registry, self.cache_dir, self.name = redis, registry, cache_dir, name
         self.refresh_s, self.retry_s = refresh_s, retry_s
@@ -233,7 +234,7 @@ def manager_from_env(redis=None) -> HeadManager:
     if path:
         return HeadManager(static=RegistryHead.from_file(path, os.environ.get("HEAD_VERSION") or "local"))
     return HeadManager(redis, _registry_from_env(), os.environ.get("HEAD_CACHE_DIR") or DEFAULT_CACHE,
-                       refresh_s=float(os.environ.get("HEAD_REFRESH_S") or "30"))
+                       refresh_s=float(os.environ.get("HEAD_REFRESH_S") or REFRESH_S))
 
 
 def _probe() -> int:
