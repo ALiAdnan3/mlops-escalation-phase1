@@ -126,6 +126,9 @@ Fewer than 50 rows -> `alert: false`, `window_size` shown.
   if clean-test F1 drops at most 0.005, clean recall_R2 at most 0.01 and drifted-test F1 gains at least 0.01 (params `promote`).
   A rejected challenger is archived and tagged `rejected`. It refuses to run if Redis `champion` and the registry alias
   name different versions. `--dry-run` changes nothing.
+- `python -m src.weak_model --out reports/weak_model.json` (C) registers the broken version for the rollback drill (tagged
+  `rejected`, no alias); pass its version as `drill_bad_version`. The service re-reads Redis `champion` every 5 s
+  (`HEAD_REFRESH_S`; keep it below the 10 s that `retrain.yml` waits before the canary).
 - `python -m src.rollback --out reports/rollback.json` (B) restores the previous version in registry + Redis `champion`.
 - `python scripts/check_parity.py` (C) exit 0 pass, 1 fail, 2 inputs missing. B's CI runs it with no flags. It checks the ONNX
   encoder (int8) against the training path: cosine >= 0.999 and identical decisions >= 99.5% on all val queries, and

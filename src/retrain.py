@@ -84,22 +84,19 @@ def fit_challenger(spec: dict, cfg: dict, seed: int, store: FeatureStore, batch:
     return model, {k: {m: round(float(v), 6) for m, v in d.items()} for k, d in metrics.items()}
 
 
-def register_challenger(model, client, name: str, run_name: str, params: dict, metrics: dict, tags: dict,
-                        probe_queries: list[str], probe_emb: np.ndarray) -> dict:
-    """Log an MLflow run, register the head as alias `challenger` (Staging), verify the uploaded copy."""
+def log_head(model, client, name: str, run_name: str, params: dict, metrics: dict, run_tags: dict,
+             version_tags: dict, probe_queries: list[str], probe_emb: np.ndarray) -> tuple[str, str]:
+    """Log an MLflow run, register the head as a new version, verify the uploaded copy. -> (version, run_id).
+    No alias or stage is set here."""
     import mlflow
     from mlflow.models import infer_signature
 
-    from src.register import alias_version
-
-    champion = alias_version(client, name, "champion")
-    previous = alias_version(client, name, "challenger")
     example = pd.DataFrame({"query": probe_queries[:5]})
     with tempfile.TemporaryDirectory() as tmp, mlflow.start_run(run_name=run_name) as run:
         path = Path(tmp) / HEAD_FILE
         joblib.dump(model, path)
         mlflow.log_params(params)
-        mlflow.set_tags({**tags, "stage": "retrain", "owner": "member-C"})
+        mlflow.set_tags(run_tags)
         mlflow.log_metrics({f"{split}_{k}": v for split, d in metrics.items() for k, v in d.items()})
         local = (model.predict_proba(probe_queries[:5], probe_emb[:5])[:, 1] >= model.threshold).astype(int)
         info = mlflow.pyfunc.log_model(artifact_path="model", python_model=make_pyfunc(),
@@ -111,7 +108,7 @@ def register_challenger(model, client, name: str, run_name: str, params: dict, m
                           key=lambda v: int(v.version)).version
         run_id = run.info.run_id
     version = str(version)
-    for key, value in tags.items():
+    for key, value in version_tags.items():
         client.set_model_version_tag(name, version, key, str(value))
 
     with tempfile.TemporaryDirectory() as tmp:              # the copy serving will download
@@ -119,7 +116,18 @@ def register_challenger(model, client, name: str, run_name: str, params: dict, m
         loaded = joblib.load(local_dir / "artifacts" / HEAD_FILE)
         if not np.allclose(loaded.predict_proba(probe_queries, probe_emb), model.predict_proba(probe_queries, probe_emb)):
             raise RetrainError(f"registry copy of v{version} predicts differently from the fitted model")
+    return version, run_id
 
+
+def register_challenger(model, client, name: str, run_name: str, params: dict, metrics: dict, tags: dict,
+                        probe_queries: list[str], probe_emb: np.ndarray) -> dict:
+    """Register the head as alias `challenger` (Staging); the previous challenger is retired."""
+    from src.register import alias_version
+
+    champion = alias_version(client, name, "champion")
+    previous = alias_version(client, name, "challenger")
+    version, run_id = log_head(model, client, name, run_name, params, metrics,
+                               {**tags, "stage": "retrain", "owner": "member-C"}, tags, probe_queries, probe_emb)
     client.transition_model_version_stage(name, version, stage="Staging")
     client.set_registered_model_alias(name, "challenger", version)
     if previous and previous not in (version, champion):

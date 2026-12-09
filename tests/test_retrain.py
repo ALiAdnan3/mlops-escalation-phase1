@@ -127,3 +127,47 @@ def test_register_sets_challenger_and_leaves_champion_alone(world, tmp_path, mon
     assert version(third["version"]).current_stage == "Staging"
     assert version(third["version"]).tags["data_version"] == "abc"
     assert third["replaced_challenger"] == second["version"] and third["champion_version"] == first["version"]
+
+
+def test_weak_drill_model_is_unrecoverable_by_rollback(world, tmp_path, monkeypatch):
+    """Forced into production as in retrain.yml's drill, then rolled back to the real champion."""
+    import json
+
+    mlflow = pytest.importorskip("mlflow")
+    from mlflow.tracking import MlflowClient
+
+    from src import rollback, weak_model
+
+    class Redis(dict):
+        def set(self, k, v):
+            self[k] = v
+
+    monkeypatch.chdir(tmp_path)
+    previous_uri = mlflow.get_tracking_uri()
+    mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'registry.db').as_posix()}")
+    try:
+        mlflow.set_experiment("t")
+        client = MlflowClient()
+        good, metrics = _fit(world)
+        probe = world["store"].splits["val"]["query"].head(8).tolist()
+        champ = retrain.register_challenger(good, client, "escalation-model", "good", {}, metrics, {}, probe,
+                                            world["embed"](probe))["version"]
+        client.delete_registered_model_alias("escalation-model", "challenger")
+        client.set_registered_model_alias("escalation-model", "champion", champ)
+        client.transition_model_version_stage("escalation-model", champ, stage="Production")
+
+        weak, scores = weak_model.fit_weak(SPEC, CFG, 0, world["store"], EMBED, world["texts"])
+        bad = weak_model.register_weak(weak, client, "escalation-model", scores, "abc", probe,
+                                       world["embed"](probe))["version"]
+        registered = client.get_model_version("escalation-model", bad)
+        redis = Redis()
+        assert str(client.get_model_version_by_alias("escalation-model", "champion").version) == champ
+        assert registered.current_stage == "None" and not registered.aliases and "rejected" in registered.tags
+        assert scores["val"]["f1"] < metrics["val_unseen"]["f1"] - 0.2
+
+        rollback.rollback(client, redis, "escalation-model", to_version=bad, tag_previous=False)
+        assert json.loads(redis["champion"])["version"] == bad
+        assert rollback.rollback(client, redis, "escalation-model")["to_version"] == champ
+        assert rollback.rollback(client, redis, "escalation-model")["status"] == "nothing_to_roll_back"
+    finally:
+        mlflow.set_tracking_uri(previous_uri)
