@@ -2,25 +2,45 @@
   "assets_problems": [],
   "head_val_f1": 0.982423,
   "report_val_f1": 0.982423,
-  "n": 500,
-  "cosine_min": 0.9999998807907104,
-  "cosine_mean": 1.0,
-  "prob_max_abs_diff": 0.0,
-  "decision_agreement": 1.0,
-  "top1_kb_agreement": 1.0,
-  "encode_ms_p50": 7.0,
-  "encode_ms_p95": 8.2,
+  "n": 4035,
+  "cosine_min": 0.999439001083374,
+  "cosine_mean": 0.9997155070304871,
+  "prob_max_abs_diff": 0.2578886571638174,
+  "prob_share_over_0_02": 0.03023543990086741,
+  "decision_agreement": 0.9977695167286246,
+  "top1_kb_agreement": 0.9717472118959107,
+  "quality_test": {
+    "f1": {
+      "value": 0.98149,
+      "benchmark": 0.982406,
+      "tolerance": 0.005
+    },
+    "recall_R2": {
+      "value": 0.979933,
+      "benchmark": 0.979933,
+      "tolerance": 0.01
+    },
+    "pr_auc": {
+      "value": 0.997566,
+      "benchmark": 0.997677,
+      "tolerance": 0.005
+    }
+  },
+  "encode_ms_p50": 7.2,
+  "encode_ms_p95": 10.8,
   "encoder": {
-    "int8": false,
-    "size_mb": 126.8
+    "int8": true,
+    "size_mb": 32.2
   },
   "head_file": "models/escalation_model.joblib",
   "checks": {
     "assets": true,
     "head": true,
     "cosine": true,
-    "prob": true,
-    "decision": true
+    "decision": true,
+    "quality_f1": true,
+    "quality_recall_R2": true,
+    "quality_pr_auc": true
   },
   "passed": true
 }

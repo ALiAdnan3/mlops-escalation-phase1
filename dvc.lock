@@ -676,3 +676,46 @@ stages:
       hash: md5
       md5: c011bb800e0be9e51d3768afd02ec0ab
       size: 411
+  simulate_drift:
+    cmd: python scripts/simulate_drift.py
+    deps:
+    - path: data/processed/test.parquet
+      hash: md5
+      md5: 5d09b33aa03d68c1c7b57caaf12707be
+      size: 111185
+    - path: data/processed/val.parquet
+      hash: md5
+      md5: 46193ee9e72664dd8fb8685c5ef3350d
+      size: 111250
+    - path: scripts/simulate_drift.py
+      hash: md5
+      md5: 431fa1de6d6127607ed84cbb7a8cad00
+      size: 4744
+    - path: scripts/simulate_traffic.py
+      hash: md5
+      md5: f4c1118f45ce07b0fab1ecdd049c9a43
+      size: 9172
+    params:
+      params.yaml:
+        drift:
+          scenario: mixed
+          seed: 42
+          output_dir: data/drift
+          manifest: reports/drift_data.json
+    outs:
+    - path: data/drift/feedback_train.parquet
+      hash: md5
+      md5: e93a1a2f76725d3e5a9c02b1151a24f2
+      size: 82027
+    - path: data/drift/feedback_val.parquet
+      hash: md5
+      md5: f3516d4daecae33fecfa55148bbf203f
+      size: 78022
+    - path: data/drift/test_drift.parquet
+      hash: md5
+      md5: 7bafe8b3300c0895ecc8aeb4d2292747
+      size: 152236
+    - path: reports/drift_data.json
+      hash: md5
+      md5: b8101d24f661be06f5f5a8913c58056d
+      size: 365

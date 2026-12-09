@@ -18,7 +18,7 @@ Rule: one branch per package, PR into `main`, the other person approves. Nobody 
  
 ## 2. HTTP API (served by C's `serving/app.py`, consumed by B's UI, canary and traffic replay)
  
-Errors: bad input -> `422 {"detail": ...}`; rate limited -> `429`; head not loaded -> `503 {"detail":"model not ready"}`.
+Errors: bad input -> `422 {"detail": ...}`; rate limited -> `429` (reserved: no API rate limit is implemented yet); head not loaded -> `503 {"detail":"model not ready"}`.
 Never `500` for malformed input. `query`: string, 1 to 500 characters.
  
 `POST /predict` `{"query": str}` ->
@@ -63,7 +63,7 @@ Never `500` for malformed input. `query`: string, 1 to 500 characters.
 | `window` | list | newest first, `LPUSH` + `LTRIM 0 199`; each item a JSON row (section 5) |
 | `feedback` | list | JSON rows from `/feedback` |
 | `llm_calls:<YYYY-MM-DD>` | int | daily OpenAI call counter, TTL 2 days |
-| `rl:<ip>:<minute>` | int | per-IP rate counter, TTL 120 s |
+| `rl:<ip>:<minute>` | int | reserved for a per-IP API rate limit, not implemented |
 | `llm_rl:<ip>:<YYYYMMDDHHMM>` | int | per-IP LLM call counter for `/reply` (cap `LLM_PER_IP_PER_MIN`), TTL 120 s; written by B's `reply.py`, separate from `rl:` so it never double-counts the API rate limit |
  
 `metrics` hash fields: `req:<route>:<status>`; `lat:<route>:<le>` (cumulative buckets, `le` in
@@ -94,7 +94,8 @@ C, `serving/head.py`:
 def load_head(redis, mlflow_client=None) -> "Head":   # reads `champion`, downloads the artifact to /tmp if the version changed
 class Head:
     version: str; data_version: str; threshold: float
-    def score(self, emb: np.ndarray) -> dict: ...      # embeddings in, the /predict fields out (without latency)
+    def score(self, emb: np.ndarray, query: str) -> dict: ...   # /predict fields (without latency); length features need the query
+    def score_batch(self, queries: list[str], embs: np.ndarray) -> list[dict]: ...   # used by /explain
 ```
 C, `serving/drift.py`: see section 5.
  
@@ -103,8 +104,9 @@ C, `serving/drift.py`: see section 5.
 Row (one per request, produced by C's app, stored by B's telemetry):
 `{"ts": 1733600000, "qlen_tokens": 9, "qlen_chars": 48, "top1": 0.81, "gap12": 0.07, "probability": 0.93, "escalate": 1}`
  
-Reference profile JSON (artifact next to the head, built by `scripts/build_reference.py`, C):
-`{"version": 1, "n": 22844, "escalation_rate": 0.26, "features": {"qlen_tokens": {"edges": [..], "ref_frac": [..]}, "top1": {...}, "gap12": {...}, "probability": {...}, "qlen_chars": {...}}}`
+Reference profile JSON (`serving/assets/reference.json`, committed to git; built by `scripts/build_reference.py`, C,
+from the val split through the serving ONNX encoder; rebuild when the encoder or champion head changes):
+`{"version": 1, "n": 4035, "escalation_rate": 0.26, "features": {"qlen_tokens": {"edges": [..], "ref_frac": [..]}, "top1": {...}, "gap12": {...}, "probability": {...}, "qlen_chars": {...}}}`
  
 ```python
 def compute_drift(reference: dict, rows: list[dict], psi_alert=0.2, min_features=2, rate_shift=0.10) -> dict:
@@ -118,16 +120,26 @@ Fewer than 50 rows -> `alert: false`, `window_size` shown.
  
 - `python -m src.gate --candidate <head.joblib> --benchmark benchmarks/production.json --out reports/gate.json`
   exit 0 pass, 1 fail, 2 error. (C) B's `ci.yml` calls exactly this.
-- `python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json` (C) registers alias `challenger`.
-- `python -m src.promote --out reports/promotion.json` (C) exit 0 promoted, 1 rejected (not an error).
+- `python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json` (C) registers alias `challenger`. Threshold is tuned on `feedback_val.parquet` next to
+  the batch (`--tune` to override); `--dry-run` registers nothing; exit 2 on error.
+- `python -m src.promote --out reports/promotion.json` (C) exit 0 promoted, 1 rejected (not an error), 2 error. Promotes only
+  if clean-test F1 drops at most 0.005, clean recall_R2 at most 0.01 and drifted-test F1 gains at least 0.01 (params `promote`).
+  A rejected challenger is archived and tagged `rejected`. It refuses to run if Redis `champion` and the registry alias
+  name different versions. `--dry-run` changes nothing.
+- `python -m src.weak_model --out reports/weak_model.json` (C) registers the broken version for the rollback drill (tagged
+  `rejected`, no alias); pass its version as `drill_bad_version`. The service re-reads Redis `champion` every 5 s
+  (`HEAD_REFRESH_S`; keep it below the 10 s that `retrain.yml` waits before the canary).
 - `python -m src.rollback --out reports/rollback.json` (B) restores the previous version in registry + Redis `champion`.
-- `python scripts/check_parity.py` (C) exit non-zero if ONNX vs trained embeddings/decisions drift. B's CI runs it.
+- `python scripts/check_parity.py` (C) exit 0 pass, 1 fail, 2 inputs missing. B's CI runs it with no flags. It checks the ONNX
+  encoder (int8) against the training path: cosine >= 0.999 and identical decisions >= 99.5% on all val queries, and
+  test F1 / recall_R2 / PR-AUC within the tolerances of `benchmarks/production.json`. Probability differences are reported,
+  not gated.
 - `python scripts/canary.py --url <app> --n 100` (B) exit non-zero on error rate or decision disagreement.
  
 ## 7. Registry and naming
  
 Model `escalation-model`; alias `champion` = production, `challenger` = candidate; stages Production / Staging /
-Archived. The artifact inside a model version is the head, `model/escalation_model.joblib`.
+Archived. The artifact inside a model version is the head, `model/artifacts/escalation_model.joblib`.
 Prometheus metric names: `app_requests_total{route,status}`, `app_request_latency_seconds` (histogram),
 `app_predictions_total{label}`, `app_errors_total{type}`, `app_tool_calls_total{name}`,
 `app_llm_replies_total{result}`, `app_model_version_info{version}`, `app_drift_psi{feature}`, `app_drift_alert`.

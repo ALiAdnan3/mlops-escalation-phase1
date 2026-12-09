@@ -6,11 +6,11 @@
   "pooling": "cls",
   "normalize": true,
   "dim": 384,
-  "int8": false,
+  "int8": true,
   "opset": 17,
-  "size_mb": 63.5,
+  "size_mb": 32.2,
   "sha256": {
-    "encoder.onnx": "36d973959b444b40cfb096573033da3e96655749ff6f07dc94ad7853e5884ffa",
+    "encoder.onnx": "3d8e62c1c190042bfa0f278839f0d73befd8170089857b8ca2c5a149866895da",
     "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
   },
   "versions": {
@@ -19,6 +19,5 @@
     "onnx": "1.23.2",
     "onnxruntime": "1.32.0",
     "tokenizers": "0.21.4"
-  },
-  "weights": "fp16"
+  }
 }

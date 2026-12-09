@@ -1,8 +1,11 @@
 """FastAPI app implementing docs/contracts.md section 2. Owner: C.
 
-Scaffold state: `create_app` takes its collaborators as arguments; the module-level `app` is wired to
-the STUB head and encoder. P2 replaces the wiring (registry head, ONNX encoder, Upstash) and keeps
-the routes and shapes.
+`create_app` takes its collaborators as arguments (tests inject stubs). The module-level `app` is wired
+from the environment by `build_default_app`: Upstash Redis, the ONNX encoder in serving/assets, and the
+registry head named by Redis `champion` (see serving/head.py).
+
+`head` may be a Head or a HeadManager; `encoder` may be an encoder or a zero-argument factory that is
+retried until it succeeds (cold start on Vercel must not crash the import).
 """
 from __future__ import annotations
 
@@ -20,8 +23,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 from serving import drift, reply, telemetry, tools
-from serving.head import Head, StubHead
-from serving.onnx_encoder import HashEncoder
+from pathlib import Path
+
+from serving.head import Head, HeadManager, manager_from_env
+from serving.onnx_encoder import OnnxEncoder
 from serving.schemas import (
     ExplainRequest, ExplainResponse, FeedbackRequest, FeedbackResponse, HealthResponse,
     PredictRequest, PredictResponse, ReplyRequest, ReplyResponse,
@@ -32,47 +37,66 @@ ROUTES = {"/predict", "/reply", "/explain", "/feedback", "/health", "/metrics", 
 MAX_OCCLUSION_TOKENS = 32  # one encoder batch of at most 32 variants
 
 
-def create_app(redis=None, head: Head | None = None, encoder=None,
+def client_ip(request: Request) -> str | None:
+    """The caller's address for the per-IP reply cap. Behind Vercel the first x-forwarded-for entry is the
+    client; on a bare container the header is client-controlled, which only affects that cap."""
+    xff = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return xff or request.headers.get("x-real-ip") or (request.client.host if request.client else None)
+
+
+def create_app(redis=None, head: "Head | HeadManager | None" = None, encoder=None,
                reference: dict | None = None, cors_origins: list[str] | None = None) -> FastAPI:
-    app = FastAPI(title="Escalation service", version="phase2-scaffold")
+    app = FastAPI(title="Escalation service", version="phase2")
     app.state.redis = redis
     app.state.head = head
     app.state.encoder = encoder
-    app.state.reference = reference or drift.STUB_REFERENCE
+    app.state.reference = reference or drift.load_reference()
 
     if cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=cors_origins, allow_methods=["*"], allow_headers=["*"])
 
     # ---- helpers ----------------------------------------------------------------------------
-    def get_head() -> Head:
+    def current_head() -> Head | None:
         h = app.state.head
+        return h.current() if isinstance(h, HeadManager) else h
+
+    def current_encoder():
+        e = app.state.encoder
+        if e is not None and not hasattr(e, "encode"):      # a factory: retry until it works
+            try:
+                e = app.state.encoder = e()
+            except Exception:  # noqa: BLE001
+                log.exception("encoder not available")
+                return None
+        return e
+
+    def get_head() -> Head:
+        h = current_head()
         if h is None:
             raise HTTPException(status_code=503, detail="model not ready")
         return h
 
+    def get_encoder():
+        e = current_encoder()
+        if e is None:
+            raise HTTPException(status_code=503, detail="model not ready")
+        return e
+
     def predict(query: str, request: Request) -> dict:
         t0 = time.perf_counter()
-        head = get_head()
-        emb = app.state.encoder.encode([query])[0]
-        out = head.score(emb)
+        head, encoder = get_head(), get_encoder()
+        emb = encoder.encode([query])[0]
+        out = head.score(emb, query)
         pred = {"query": query, **out, "latency_ms": round((time.perf_counter() - t0) * 1000, 1)}
-        top = out["matches"]
         request.state.prediction = pred
-        request.state.row = {
-            "ts": int(time.time()),
-            "qlen_tokens": len(query.split()),
-            "qlen_chars": len(query),
-            "top1": top[0]["score"],
-            "gap12": round(top[0]["score"] - top[1]["score"], 4),
-            "probability": out["probability"],
-            "escalate": int(out["escalate"]),
-        }
+        request.state.row = drift.make_row(query, out, int(time.time()))
         return pred
 
     # ---- middleware: one telemetry call per request, never breaks the response -------------------
     @app.middleware("http")
     async def telemetry_mw(request: Request, call_next):
         t0 = time.perf_counter()
+        ip_token = reply.CLIENT_IP.set(client_ip(request))   # read by reply.build_reply (per-IP LLM cap)
         try:
             response = await call_next(request)
             status = response.status_code
@@ -80,6 +104,8 @@ def create_app(redis=None, head: Head | None = None, encoder=None,
             log.exception("unhandled error")
             response = JSONResponse({"detail": "internal error"}, status_code=500)
             status = 500
+        finally:
+            reply.CLIENT_IP.reset(ip_token)
         route = request.url.path if request.url.path in ROUTES else "other"
         try:
             telemetry.record_request(app.state.redis, route, status, time.perf_counter() - t0,
@@ -123,8 +149,8 @@ def create_app(redis=None, head: Head | None = None, encoder=None,
         head = get_head()
         words = body.query.split()[:MAX_OCCLUSION_TOKENS]
         variants = [body.query] + [" ".join(words[:i] + words[i + 1:]) for i in range(len(words))]
-        embs = app.state.encoder.encode(variants)
-        probs = [head.score(e)["probability"] for e in embs]
+        embs = get_encoder().encode(variants)
+        probs = [o["probability"] for o in head.score_batch(variants, embs)]
         base = probs[0]
         return {
             "method": "occlusion", "base_probability": base,
@@ -157,7 +183,7 @@ def create_app(redis=None, head: Head | None = None, encoder=None,
                 calls = int(r.get(f"llm_calls:{today}") or 0)
             except Exception:
                 redis_ok = False
-        h = app.state.head
+        h = current_head()
         return {
             "status": "ok" if (h is not None and redis_ok) else "degraded",
             "model": {"version": h.version, "data_version": h.data_version} if h else None,
@@ -185,5 +211,20 @@ def create_app(redis=None, head: Head | None = None, encoder=None,
     return app
 
 
-# Scaffold wiring (STUBS). P2 replaces this with the registry head, ONNX encoder and Upstash client.
-app = create_app(redis=None, head=StubHead(), encoder=HashEncoder())
+def make_redis():
+    """Upstash REST client from UPSTASH_REDIS_REST_URL / _TOKEN; None when unset (service runs without Redis)."""
+    url, token = os.environ.get("UPSTASH_REDIS_REST_URL"), os.environ.get("UPSTASH_REDIS_REST_TOKEN")
+    if not (url and token):
+        return None
+    from upstash_redis import Redis
+    return Redis(url=url, token=token)
+
+
+def build_default_app() -> FastAPI:
+    redis = make_redis()
+    assets = Path(os.environ.get("ENCODER_DIR") or Path(__file__).parent / "assets")
+    return create_app(redis=redis, head=manager_from_env(redis), encoder=lambda: OnnxEncoder.from_dir(assets),
+                      cors_origins=[o for o in os.environ.get("CORS_ORIGINS", "").split(",") if o] or None)
+
+
+app = build_default_app()

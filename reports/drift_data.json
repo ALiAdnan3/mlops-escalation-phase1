@@ -1,0 +1,21 @@
+{
+  "scenario": "mixed",
+  "seed": 42,
+  "files": {
+    "feedback_train": {
+      "rows": 2068,
+      "escalation_share": 0.2495,
+      "intents": 27
+    },
+    "feedback_val": {
+      "rows": 1967,
+      "escalation_share": 0.271,
+      "intents": 27
+    },
+    "test_drift": {
+      "rows": 4028,
+      "escalation_share": 0.2602,
+      "intents": 27
+    }
+  }
+}

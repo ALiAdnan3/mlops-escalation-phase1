@@ -5,7 +5,8 @@ support answers, **retrieve** the best answers and **predict whether to escalate
 Phase 1 proves the ML pipeline is versioned, leak-free and reproducible; Phase 2 (below) serves it
 and keeps it healthy in production.
 
-Pipeline (DVC): `ingest → validate → split → build_kb → baseline → train → evaluate → register`
+Pipeline (DVC): `ingest → validate → split → build_kb → baseline → features → train → evaluate → register`,
+plus `simulate_drift` (drifted copies of val and test for the retraining loop).
 
 ## Quick start
 
@@ -152,6 +153,7 @@ and automatic rollback.
     │
     ▼  same origin
  Vercel Python function: serving.app (FastAPI)
+    ├─ query encoder: bge-small as int8 ONNX (no torch at serving time)
     ├─ head of the `champion` registry version (MLflow on DagsHub), reloaded when Redis `champion` changes
     ├─ KB retrieval + escalation decision, explanations, mock order tools (serving/tools.py)
     ├─ reply: grounded template, optional OpenAI polish with fallbacks and cost caps (serving/reply.py)
@@ -160,7 +162,7 @@ and automatic rollback.
     ▼  GET /metrics (bearer token)
  Prometheus ─ alert rules ─► Alertmanager ─► dispatcher ─► GitHub repository_dispatch "drift-alert"
     │                                                          │
- Grafana dashboard                                  retrain.yml: retrain → gate → promote → canary
+ Grafana dashboard                                  retrain.yml: retrain → promote if better → canary
                                                                  → rollback if the canary fails
 ```
 
@@ -170,11 +172,25 @@ and automatic rollback.
 | --- | --- |
 | `POST /predict` | `{"query"}` → escalate decision, probability, intent, top KB matches, model version |
 | `POST /reply` | `{"query", "fields"}` → prediction + customer reply (`reply_path` template or llm, `fallback_reason`) + tool result |
-| `POST /explain` | which words and KB matches drove the decision |
-| `POST /feedback` | the user marks a decision right or wrong (stored for the next retrain) |
+| `POST /explain` | how much each word moved the probability (occlusion) |
+| `POST /feedback` | the user marks a decision right or wrong (stored; retraining uses simulated feedback, see `docs/model.md`) |
 | `GET /health` | status, model version, data version |
 | `GET /metrics` | Prometheus text; needs `Authorization: Bearer $METRICS_TOKEN` |
 | `GET /drift` | PSI per feature and escalation-rate shift over the last 200 requests |
+
+### Model, registry and drift
+
+Details and numbers: `docs/model.md`.
+
+- **Production model:** `escalation-model` v5, test F1 0.982 (BM25 baseline 0.463).
+- **Serving encoder:** int8 ONNX, 32 MB. CI checks it against the training path: same decision on at least
+  99.5% of val queries and test quality within the benchmark tolerances. Probability differences are reported,
+  not gated.
+- **Drift:** alert when 2 or more features have PSI > 0.2 or the escalation rate moves more than 10 points.
+- **Promotion:** a retrained challenger replaces the champion only if clean-test F1 and recall R2 hold and
+  drifted-test F1 improves by at least 0.01.
+- **Switching models:** promotion and rollback move the registry alias and the Redis `champion` key; the
+  service follows within 5 s, without a redeploy.
 
 ### Run it
 
@@ -183,6 +199,7 @@ cp .env.example .env                 # fill in what you have; every key is expla
 pip install -r requirements-dev.txt  # serving deps + test tools (Python 3.12 matches production)
 
 uvicorn serving.stub_server:app --port 8000      # fake scores, in-memory Redis: UI work without accounts
+dvc pull serving/assets/encoder.onnx serving/assets/tokenizer.json   # needed by the real service and the image
 uvicorn serving.app:app --port 8000              # the real service (needs DagsHub + Upstash in .env)
 python -m http.server 5173 -d public             # UI at http://localhost:5173, talks to :8000
 
@@ -201,6 +218,7 @@ if the smoke test fails. The container image is also pushed to GHCR. Details: `d
 | --- | --- | --- |
 | Unit, contract and data-validation tests | `ci.yml` on every PR | merge |
 | Model gate: candidate vs `benchmarks/production.json`, `dvc status` clean, ONNX/PyTorch parity, head loads on Python 3.12 | `ci.yml` | merge |
+| Promotion rule: challenger vs champion on clean and drifted test | `retrain.yml` (`src/promote.py`) | the promotion |
 | Container builds and passes the smoke test | `ci.yml` | merge |
 | Prompt gate: 30 fixed cases, no invented facts, tool facts kept, hand-off on escalations | `ci.yml` when the prompt or reply code changes, weekly in `prompt-gate.yml` (`docs/prompt_gate.md`) | merge |
 | Post-deploy smoke test | `cd.yml` | the deploy (automatic Vercel rollback) |
@@ -218,13 +236,16 @@ docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d
 python scripts/simulate_traffic.py --url $APP_URL --scenario mixed --n 300 --rate 5   # drift -> alert
 python scripts/canary.py --url $APP_URL --n 100 --expect-version 5
 python -m src.rollback --dry-run                                                     # plan only
+python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json --dry-run
+python -m src.promote --out reports/promotion.json --dry-run                         # needs a challenger
 ```
 
-The full loop runs in GitHub Actions: drift alert → `retrain.yml` → gate → promote → canary → rollback if
-the canary fails. The rollback drill (Actions → retrain → Run workflow with `drill_bad_version`) forces a weak
+The full loop runs in GitHub Actions: drift alert → `retrain.yml` → retrain → promote → canary → rollback if
+the canary fails. The rollback drill (Actions → retrain → Run workflow with `drill_bad_version`, currently `6`,
+registered by `src/weak_model.py`) forces a weak
 version into production, lets the canary catch it and restores the previous champion; that run ends red on
 purpose. A rollback only moves the registry alias and the Redis `champion` key, so the service switches heads
-on the next request, without a redeploy.
+within 5 s, without a redeploy.
 
 ### Secrets (names only; values never go in the repo, the image or a log)
 
@@ -246,11 +267,13 @@ params.yaml                     one section per owner; global seed = 42
 src/                            one script per pipeline stage
 tests/                          schema, leakage, label, pipeline tests
 reports/                        validation.json, eda.md, split_report.json, baseline_metrics.json
-serving/                        FastAPI service (C: app, head, drift; B: reply, tools, telemetry)
+serving/                        FastAPI service (C: app, head, encoder, drift; B: reply, tools, telemetry)
 public/                         static UI (B)
 prompts/                        versioned reply prompt + prompt-gate case set (B)
-scripts/                        smoke test, canary, traffic replay, Vercel bundle, CI report (B)
+scripts/                        smoke test, canary, traffic replay, Vercel bundle, CI report (B);
+                                ONNX export, parity check, drift reference and drifted data (C)
+benchmarks/                     production metrics the eval gate compares against (C)
 monitoring/                     Prometheus, Alertmanager, Grafana, drift dispatcher (B)
 .github/workflows/              ci.yml, cd.yml, retrain.yml, prompt-gate.yml, monitoring.yml
-docs/                           contracts.md, ci_cd.md, prompt_gate.md
+docs/                           contracts.md, model.md, ci_cd.md, prompt_gate.md
 ```
