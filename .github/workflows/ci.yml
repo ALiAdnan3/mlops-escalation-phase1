@@ -165,6 +165,8 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/pull-serving-assets   # ONNX encoder + tokenizer, else /predict is 503
+        with: { dagshub-token: "${{ secrets.DAGSHUB_TOKEN }}" }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
@@ -222,6 +224,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: ./.github/actions/pull-serving-assets   # ONNX encoder + tokenizer, else /predict is 503
+        with: { dagshub-token: "${{ secrets.DAGSHUB_TOKEN }}" }
       - name: docker build
         env: { DOCKER_BUILDKIT: "1" }
         run: docker build -f Dockerfile.serve -t escalation-serve:ci .

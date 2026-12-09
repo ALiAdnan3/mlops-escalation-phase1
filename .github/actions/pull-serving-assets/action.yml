@@ -1,0 +1,63 @@
+name: Pull the serving assets
+description: >
+  dvc pull the files the service needs at runtime (ONNX encoder, tokenizer, ...) into serving/assets/,
+  so the Docker image, the Vercel bundle and the serving tests all get them. Used by ci.yml (docker,
+  serving-py312) and cd.yml (deploy, ghcr). DVC runs in its own virtualenv, so it never touches the
+  job's Python packages (or its `pip check`). Same pinned DVC versions as requirements.lock.
+inputs:
+  dagshub-token:
+    description: DagsHub token for the DVC remote (secrets.DAGSHUB_TOKEN)
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      id: py
+      with:
+        python-version: "3.12"
+        update-environment: false   # do not change the job's python/pip
+
+    - name: Install DVC (isolated) and pull the serving assets
+      shell: bash
+      env:
+        DAGSHUB_TOKEN: ${{ inputs.dagshub-token }}
+        DVC_NO_ANALYTICS: "1"
+      run: |
+        set -euo pipefail
+        if [ -z "$DAGSHUB_TOKEN" ]; then
+          echo "::error::DAGSHUB_TOKEN is empty. Add it under Settings > Secrets and variables > Actions (PRs from forks get no secrets: push a branch to this repo instead)."
+          exit 1
+        fi
+
+        # 1) DVC first, in its own venv: it brings PyYAML, which step 2 needs
+        venv="$RUNNER_TEMP/dvc-venv"
+        "${{ steps.py.outputs.python-path }}" -m venv "$venv"
+        "$venv/bin/pip" install --quiet --disable-pip-version-check \
+          dvc==3.58.0 dvc-s3==3.2.0 pathspec==0.12.1 boto3==1.43.117 aiobotocore==3.10.0 s3fs==2026.9.0
+
+        # 2) what to pull: every serving/assets/*.dvc file + any dvc.lock stage output under serving/assets
+        targets=$("$venv/bin/python" - <<'EOF'
+        import pathlib, yaml
+        t = sorted(str(p) for p in pathlib.Path("serving/assets").glob("**/*.dvc"))
+        lock = pathlib.Path("dvc.lock")
+        if lock.exists():
+            t += [o["path"] for st in (yaml.safe_load(lock.read_text()) or {}).get("stages", {}).values()
+                  for o in st.get("outs", []) if o["path"].startswith("serving/assets")]
+        print(" ".join(t))
+        EOF
+        )
+        if [ -z "$targets" ]; then echo "No DVC-tracked serving assets; nothing to pull."; exit 0; fi
+        echo "Pulling: $targets"
+
+        # 3) pull (credentials only in the git-ignored .dvc/config.local, never in the image or bundle)
+        "$venv/bin/dvc" remote modify origin --local access_key_id "$DAGSHUB_TOKEN"
+        "$venv/bin/dvc" remote modify origin --local secret_access_key "$DAGSHUB_TOKEN"
+        "$venv/bin/dvc" pull --jobs 4 $targets
+
+        # 4) prove the files are there
+        missing=0
+        for t in $targets; do
+          f="${t%.dvc}"
+          if [ -s "$f" ]; then echo "ok  $(du -h "$f" | cut -f1)  $f"; else echo "::error::missing after dvc pull: $f"; missing=1; fi
+        done
+        exit $missing
