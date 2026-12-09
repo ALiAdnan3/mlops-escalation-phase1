@@ -122,7 +122,10 @@ Fewer than 50 rows -> `alert: false`, `window_size` shown.
   exit 0 pass, 1 fail, 2 error. (C) B's `ci.yml` calls exactly this.
 - `python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json` (C) registers alias `challenger`. Threshold is tuned on `feedback_val.parquet` next to
   the batch (`--tune` to override); `--dry-run` registers nothing; exit 2 on error.
-- `python -m src.promote --out reports/promotion.json` (C) exit 0 promoted, 1 rejected (not an error).
+- `python -m src.promote --out reports/promotion.json` (C) exit 0 promoted, 1 rejected (not an error), 2 error. Promotes only
+  if clean-test F1 drops at most 0.005, clean recall_R2 at most 0.01 and drifted-test F1 gains at least 0.01 (params `promote`).
+  A rejected challenger is archived and tagged `rejected`. It refuses to run if Redis `champion` and the registry alias
+  name different versions. `--dry-run` changes nothing.
 - `python -m src.rollback --out reports/rollback.json` (B) restores the previous version in registry + Redis `champion`.
 - `python scripts/check_parity.py` (C) exit 0 pass, 1 fail, 2 inputs missing. B's CI runs it with no flags. It checks the ONNX
   encoder (int8) against the training path: cosine >= 0.999 and identical decisions >= 99.5% on all val queries, and

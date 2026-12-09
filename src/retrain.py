@@ -8,7 +8,7 @@ classifier is fitted on train + batch, the threshold is tuned on the other feedb
 feedback_val.parquet next to the batch). TEST is never read for fitting or tuning; src/promote.py scores it.
 
 Registry: new version of `escalation-model` -> stage Staging + alias `challenger`. Alias `champion` is not
-touched, so production does not change. A previous, unpromoted challenger is archived.
+touched, so production does not change. A previous, unpromoted challenger is archived and tagged `rejected`.
 Exit 0 done, 2 error. Needs `dvc pull`, the training stack (torch) and DagsHub credentials.
 """
 from __future__ import annotations
@@ -123,6 +123,8 @@ def register_challenger(model, client, name: str, run_name: str, params: dict, m
     client.transition_model_version_stage(name, version, stage="Staging")
     client.set_registered_model_alias(name, "challenger", version)
     if previous and previous not in (version, champion):
+        # tagged so src.rollback never restores a model that did not pass promotion
+        client.set_model_version_tag(name, previous, "rejected", f"superseded by v{version}")
         client.transition_model_version_stage(name, previous, stage="Archived")
     return {"version": version, "run_id": run_id, "champion_version": champion, "replaced_challenger": previous}
 
