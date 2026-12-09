@@ -89,6 +89,9 @@ jobs:
         working-directory: build/vercel
         env:
           VERCEL_ANALYZE_BUILD_OUTPUT: "1"
+          # The Python builder reads this from the BUILD process env (not from the pulled .env file),
+          # so `vercel build` in CI must get it here; the project setting alone only applies on Vercel.
+          VERCEL_SUPPORT_LARGE_FUNCTIONS: "1"
         run: |
           vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
           vercel build --prod --token="$VERCEL_TOKEN" 2>&1 | tee build.log
