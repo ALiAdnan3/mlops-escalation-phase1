@@ -19,6 +19,12 @@ default 5, TTL 120 s), only when the app has set CLIENT_IP. No Redis -> no LLM (
 
 Metrics (hash `metrics`, rendered by telemetry): llm:ok | llm:fallback:<reason>, and tool:<name>
 when a tool ran.
+
+Tracing (optional): with LANGSMITH_TRACING=true and LANGSMITH_API_KEY set, every OpenAI call is sent to
+LangSmith (project LANGSMITH_PROJECT): prompt, retrieved material, reply, latency, tokens, tagged with the
+intent, escalate decision, model version and tool. Off otherwise. Traces are flushed for at most
+LANGSMITH_FLUSH_S seconds (default 0.5) after the call, so a serverless instance that freezes after the
+response does not lose them; tracing can never change or break a reply.
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ PROMPT_PATH = Path(__file__).resolve().parents[1] / "prompts" / "reply_v1.txt"
 PLACEHOLDER_RE = re.compile(r"\{\{|\}\}")              # any leftover brace pair counts as a leak
 MAX_KB_CHARS = 900
 CLIENT_IP: contextvars.ContextVar[str | None] = contextvars.ContextVar("client_ip", default=None)
+TRACE_META: contextvars.ContextVar[dict | None] = contextvars.ContextVar("trace_meta", default=None)
 _EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="llm")
 
 
@@ -216,16 +223,49 @@ class OpenAIResponder:
         # Reasoning models spend output tokens on hidden reasoning first; with a 300-token cap that can leave
         # nothing for the answer (empty -> template fallback). Sent only when set: other models reject it.
         self.reasoning_effort = reasoning_effort or None
+        self.tracer = None                                 # langsmith Client when tracing is on
         if client is None:
             from openai import OpenAI                      # imported only when the LLM is enabled
             client = OpenAI(api_key=api_key, timeout=timeout, max_retries=0)
+            client, self.tracer = _maybe_trace(client, model, self.reasoning_effort)
         self.client = client
 
     def __call__(self, system: str, user: str) -> str:
         extra = {"reasoning": {"effort": self.reasoning_effort}} if self.reasoning_effort else {}
+        if self.tracer is not None:
+            extra["langsmith_extra"] = {"metadata": dict(TRACE_META.get() or {})}
         resp = self.client.responses.create(model=self.model, instructions=system, input=user,
                                             max_output_tokens=self.max_output_tokens, **extra)
         return resp.output_text or ""
+
+    def flush(self, timeout: float) -> None:
+        """Send queued traces, waiting at most `timeout` seconds. No-op without tracing; never raises."""
+        if self.tracer is None or timeout <= 0:
+            return
+        try:
+            self.tracer.flush(timeout=timeout)
+        except Exception:                                  # noqa: BLE001 - tracing must not affect replies
+            log.warning("langsmith flush failed", exc_info=True)
+
+
+def tracing_enabled() -> bool:
+    return bool(os.environ.get("LANGSMITH_API_KEY")) and \
+        os.environ.get("LANGSMITH_TRACING", "").strip().lower() in ("1", "true", "yes")
+
+
+def _maybe_trace(client, model: str, effort: str | None):
+    """-> (client wrapped for LangSmith, langsmith Client) when tracing is on, else (client, None)."""
+    if not tracing_enabled():
+        return client, None
+    try:
+        from langsmith import Client
+        from langsmith.wrappers import wrap_openai
+        tracer = Client()
+        meta = {"service": "escalation-service", "llm_model": model, "reasoning_effort": effort or "default"}
+        return wrap_openai(client, tracing_extra={"client": tracer, "tags": ["reply"], "metadata": meta}), tracer
+    except Exception:                                      # noqa: BLE001 - no langsmith: untraced, still works
+        log.warning("langsmith tracing unavailable; calling OpenAI untraced", exc_info=True)
+        return client, None
 
 
 _DEFAULT_LLM: dict = {}
@@ -289,7 +329,7 @@ def _cap_check(redis) -> str | None:
 
 def _call_llm(llm, system: str, user: str) -> tuple[str | None, str | None]:
     """-> (text, None) or (None, reason). Hard timeout even if the client itself hangs."""
-    fut = _EXECUTOR.submit(llm, system, user)
+    fut = _EXECUTOR.submit(contextvars.copy_context().run, llm, system, user)   # TRACE_META reaches the worker
     try:
         return fut.result(timeout=_env_float("LLM_TIMEOUT_S", 4.0)), None
     except concurrent.futures.TimeoutError:
@@ -315,6 +355,14 @@ def _record(redis, outcome: str, tool: dict | None) -> None:
         log.exception("reply metrics failed")
 
 
+def _trace_meta(prediction: dict, tool: dict | None) -> dict:
+    """What a trace is filtered by in LangSmith. No customer identifiers (no IP, no order fields)."""
+    model = prediction.get("model") or {}
+    return {"intent": prediction.get("intent"), "escalate": bool(prediction.get("escalate")),
+            "probability": prediction.get("probability"), "model_version": model.get("version"),
+            "tool": (tool or {}).get("name")}
+
+
 # ============================================================================ contract function
 def build_reply(prediction: dict, fields: dict, tool: dict | None, redis, llm=None) -> dict:
     """-> {"reply": str, "reply_path": "template"|"llm", "fallback_reason": str|None}. Never raises."""
@@ -333,7 +381,14 @@ def build_reply(prediction: dict, fields: dict, tool: dict | None, redis, llm=No
         else:
             reason = _cap_check(redis)
             if reason is None:
-                text, reason = _call_llm(llm, load_prompt(), llm_input(prediction, fields, tool, draft))
+                token = TRACE_META.set(_trace_meta(prediction, tool))
+                try:
+                    text, reason = _call_llm(llm, load_prompt(), llm_input(prediction, fields, tool, draft))
+                finally:
+                    TRACE_META.reset(token)
+                    flush = getattr(llm, "flush", None)
+                    if flush is not None:
+                        flush(_env_float("LANGSMITH_FLUSH_S", 0.5))
                 if reason is None:
                     text = (text or "").strip()
                     if not text:

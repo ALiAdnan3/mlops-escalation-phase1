@@ -9,6 +9,9 @@ Fails (exit 1) when any bound is out of range, which makes retrain.yml roll back
   - recall on the true escalations below --min-recall (default 0.80): missing a customer who needs a human
     is the expensive mistake;
   - /health reports a different model version than --expect-version (the promotion did not take effect).
+Start-up noise is not a failure: before measuring, --warmup requests (default: one per worker) wake the
+instances (encoder load, head download), and a request that fails with a connection error, 429 or 5xx is
+retried once (--retries) after a short pause. A model or deployment that is really broken still fails.
 The queries come from the clean test split (never trained on). /predict is used, so no OpenAI calls.
 Standard library only, except `build` (pandas). Set VERCEL_AUTOMATION_BYPASS_SECRET for a protected URL.
 """
@@ -21,6 +24,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,16 +57,39 @@ def load_queries(path: Path = QUERIES, n: int | None = None) -> list[dict]:
     return rows[:n] if n else rows
 
 
-def score(base: str, rows: list[dict], workers: int = 4) -> list[dict]:
-    """-> one result per query: {"label", "status", "escalate" or None, "latency_s"}"""
+def transient(status: int) -> bool:
+    """Worth one retry: unreachable / timed out (0), rate limited, or a server error."""
+    return status == 0 or status == 429 or status >= 500
+
+
+def predict(base: str, query: str) -> tuple[int, object]:
+    try:
+        return request(base, "POST", "/predict", {"query": query})
+    except (urllib.error.URLError, OSError) as e:
+        return 0, str(e)
+
+
+def warmup(base: str, n: int) -> int:
+    """n concurrent /predict calls that are not scored: they start the instances. -> how many answered 200."""
+    if n <= 0:
+        return 0
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        return sum(s == 200 for s, _ in pool.map(lambda _: predict(base, "where is my order"), range(n)))
+
+
+def score(base: str, rows: list[dict], workers: int = 4, retries: int = 1, retry_delay: float = 1.0) -> list[dict]:
+    """-> one result per query: {"label", "status", "escalate" or None, "latency_s", "attempts"}"""
     def one(row):
         t0 = time.perf_counter()
-        try:
-            status, body = request(base, "POST", "/predict", {"query": row["query"]})
-        except (urllib.error.URLError, OSError) as e:
-            status, body = 0, str(e)
+        attempts = 0
+        while True:
+            attempts += 1
+            status, body = predict(base, row["query"])
+            if not transient(status) or attempts > retries:
+                break
+            time.sleep(retry_delay)
         esc = body.get("escalate") if status == 200 and isinstance(body, dict) else None
-        return {"label": int(row["label_escalate"]), "status": status,
+        return {"label": int(row["label_escalate"]), "status": status, "attempts": attempts,
                 "escalate": None if esc is None else int(bool(esc)), "latency_s": time.perf_counter() - t0}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(one, rows))
@@ -126,7 +153,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-recall", type=float, default=0.80)
     ap.add_argument("--out", default=None, help="write the report JSON here")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--warmup", type=int, default=None, help="unscored requests first (default: --workers)")
+    ap.add_argument("--retries", type=int, default=1, help="retries per request on 0/429/5xx")
     a = ap.parse_args(argv)
+    warmed = warmup(a.url, a.workers if a.warmup is None else a.warmup)
 
     try:
         status, health = request(a.url, "GET", "/health")
@@ -134,16 +164,20 @@ def main(argv: list[str] | None = None) -> int:
         status, health = 0, str(e)
     version = health.get("model", {}).get("version") if status == 200 and isinstance(health, dict) \
         and isinstance(health.get("model"), dict) else None
-    results = score(a.url, load_queries(n=a.n), workers=a.workers)
+    results = score(a.url, load_queries(n=a.n), workers=a.workers, retries=a.retries)
     report = evaluate(results, version, a.expect_version, a.max_error_rate, a.min_agreement, a.min_recall)
     report["url"] = a.url
+    report["warmup_ok"] = warmed
+    report["retried"] = sum(r["attempts"] > 1 for r in results)
+    report["errors"] = dict(sorted(Counter(str(r["status"]) for r in results if r["escalate"] is None).items()))
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     for name, c in report["checks"].items():
         print(f"{'PASS' if c['ok'] else 'FAIL'}  {name} = {c['value']} (needs {c['bound']})")
     print(f"canary: {'PASSED' if report['passed'] else 'FAILED'} on {report['n']} queries, "
-          f"model v{version}, p95 {report['latency_p95_s']} s")
+          f"model v{version}, p95 {report['latency_p95_s']} s, {report['retried']} retried"
+          + (f", errors by status {report['errors']}" if report["errors"] else ""))
     return 0 if report["passed"] else 1
 
 

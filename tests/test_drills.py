@@ -121,6 +121,52 @@ def test_canary_cli_against_live_services(tmp_path, capsys):
     assert "FAIL" in capsys.readouterr().out
 
 
+def test_canary_retries_start_up_errors_once(monkeypatch):
+    """A first 503 / connection error is retried once; a persistent one still counts as an error."""
+    monkeypatch.setattr(canary.time, "sleep", lambda s: None)
+    rows = [{"query": f"q{i}", "label_escalate": i % 2} for i in range(6)]
+    calls: dict[str, int] = {}
+
+    def flaky(base, query):                      # every query fails once, q5 always fails
+        calls[query] = calls.get(query, 0) + 1
+        if query == "q5" or calls[query] == 1:
+            return (0 if query == "q1" else 503), "start-up"
+        return 200, {"escalate": bool(int(query[1:]) % 2)}
+
+    monkeypatch.setattr(canary, "predict", flaky)
+    res = canary.score("http://x", rows, workers=2, retries=1)
+    assert [r["attempts"] for r in res] == [2] * 6
+    assert [r["status"] for r in res] == [200] * 5 + [503]
+    assert res[5]["escalate"] is None and all(r["escalate"] == r["label"] for r in res[:5])
+    rep = canary.evaluate(res, "5", "5", 0.2, 0.85, 0.8)
+    assert rep["checks"]["error_rate"]["value"] == round(1 / 6, 4)
+
+    calls.clear()
+    res = canary.score("http://x", rows, workers=2, retries=0)          # retries off: errors stay errors
+    assert sum(r["escalate"] is None for r in res) == 6
+
+
+def test_canary_does_not_retry_client_errors(monkeypatch):
+    monkeypatch.setattr(canary.time, "sleep", lambda s: None)
+    n = {"calls": 0}
+
+    def bad_request(base, query):
+        n["calls"] += 1
+        return 422, {"detail": "bad"}
+
+    monkeypatch.setattr(canary, "predict", bad_request)
+    res = canary.score("http://x", [{"query": "q", "label_escalate": 1}], retries=3)
+    assert n["calls"] == 1 and res[0]["attempts"] == 1 and res[0]["escalate"] is None
+    assert canary.transient(0) and canary.transient(429) and canary.transient(502) and not canary.transient(404)
+
+
+def test_canary_warmup_is_not_scored(monkeypatch):
+    seen = []
+    monkeypatch.setattr(canary, "predict", lambda base, q: (seen.append(q), (200, {"escalate": False}))[1])
+    assert canary.warmup("http://x", 3) == 3 and len(seen) == 3
+    assert canary.warmup("http://x", 0) == 0 and len(seen) == 3
+
+
 # ---------------------------------------------------------------- traffic replay
 def test_transforms_are_deterministic_and_bounded():
     q = "I want to cancel my order please, thank you"

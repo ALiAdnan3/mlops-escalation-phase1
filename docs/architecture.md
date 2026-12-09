@@ -28,6 +28,7 @@ flowchart LR
         mlflow[("DagsHub MLflow<br/>model registry")]
         dvc[("DagsHub DVC storage<br/>data, features, encoder")]
         openai["OpenAI<br/>optional reply polish"]
+        langsmith["LangSmith<br/>LLM traces, optional"]
     end
 
     subgraph gh["GitHub"]
@@ -48,6 +49,7 @@ flowchart LR
     api <--> redis
     api -- "download champion head" --> mlflow
     api -. "if enabled" .-> openai
+    api -. "traces, if enabled" .-> langsmith
     cd -- "bundle incl. encoder" --> vercel
     cd --> ghcr
     ci -- "dvc pull" --> dvc
@@ -225,6 +227,7 @@ approval and the `report` check. Full details: [`docs/ci_cd.md`](ci_cd.md).
 | Registry unreachable at cold start | `503 model not ready` until the first download succeeds (retried every 10 s) | automatic; a warm instance keeps serving its loaded head |
 | Registry unreachable later | nothing: the loaded head keeps serving | automatic |
 | OpenAI error, timeout or cap hit | the template reply; `fallback_reason` says why | automatic, per request |
+| LangSmith down or misconfigured | nothing: replies are unchanged, traces are dropped (each reply waits at most `LANGSMITH_FLUSH_S`) | automatic |
 | Encoder file missing | `503 model not ready` | CI blocks it: `docker`, `serving-py312` and `deploy` pull the encoder and fail if it is missing |
 | Bad code deploy | smoke test fails within minutes | `cd.yml` restores the previous deployment |
 | Bad model promoted | canary fails | `retrain.yml` runs `src.rollback`; service switches back within 5 s |

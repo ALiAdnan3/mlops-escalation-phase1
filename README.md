@@ -8,6 +8,19 @@ and keeps it healthy in production.
 Pipeline (DVC): `ingest → validate → split → build_kb → baseline → features → train → evaluate → register`,
 plus `simulate_drift` (drifted copies of val and test for the retraining loop).
 
+## Documentation
+
+| Doc | What it covers |
+| --- | --- |
+| [Architecture](docs/architecture.md) | diagrams of the whole system: request path, model lifecycle, drift → retrain → rollback loop, CI/CD, failure modes |
+| [End-to-end run](docs/e2e_run.md) | step-by-step demo: canary, monitoring, drift alert, retrain loop, rollback drill, LLM traces |
+| [Runbook](docs/runbook.md) | what to do when something breaks; every incident fixed so far |
+| [CI/CD](docs/ci_cd.md) | every CI job, the deploy job step by step, secrets, branch protection |
+| [Monitoring](monitoring/README.md) | Prometheus, Alertmanager, Grafana, the drift-alert dispatcher |
+| [Model](docs/model.md) | the model, its numbers, registry, retraining and promotion |
+| [Contracts](docs/contracts.md) | API shapes, Redis keys, who owns which file |
+| [Prompt gate](docs/prompt_gate.md) | the 30-case gate for the LLM reply prompt |
+
 ## Quick start
 
 ```bash
@@ -256,7 +269,7 @@ within 5 s, without a redeploy.
 | --- | --- |
 | GitHub Actions secrets | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `OPENAI_API_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_AUTOMATION_BYPASS_SECRET` (optional) |
 | GitHub Actions variables | `APP_URL`, `LLM_MODEL`, `LLM_REASONING_EFFORT` (reasoning models only) |
-| Vercel project env | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `METRICS_TOKEN`, `LLM_PROVIDER`, `OPENAI_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT` |
+| Vercel project env | `DAGSHUB_USERNAME`, `DAGSHUB_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `METRICS_TOKEN`, `LLM_PROVIDER`, `OPENAI_API_KEY`, `LLM_MODEL`, `LLM_REASONING_EFFORT`; optional LLM tracing: `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` |
 | `monitoring/.env` (local) | `APP_HOST`, `METRICS_TOKEN`, `GRAFANA_ADMIN_PASSWORD`, `GH_DISPATCH_PAT` (fine-grained, this repo, Contents: write, to send `drift-alert`) |
 | `.env` (local, git-ignored) | everything above that you need locally; template in `.env.example` |
 
