@@ -88,17 +88,8 @@ def create_app(redis=None, head: "Head | HeadManager | None" = None, encoder=Non
         emb = encoder.encode([query])[0]
         out = head.score(emb, query)
         pred = {"query": query, **out, "latency_ms": round((time.perf_counter() - t0) * 1000, 1)}
-        top = out["matches"]
         request.state.prediction = pred
-        request.state.row = {
-            "ts": int(time.time()),
-            "qlen_tokens": len(query.split()),
-            "qlen_chars": len(query),
-            "top1": top[0]["score"],
-            "gap12": round(top[0]["score"] - top[1]["score"], 4),
-            "probability": out["probability"],
-            "escalate": int(out["escalate"]),
-        }
+        request.state.row = drift.make_row(query, out, int(time.time()))
         return pred
 
     # ---- middleware: one telemetry call per request, never breaks the response -------------------

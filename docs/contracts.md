@@ -104,8 +104,9 @@ C, `serving/drift.py`: see section 5.
 Row (one per request, produced by C's app, stored by B's telemetry):
 `{"ts": 1733600000, "qlen_tokens": 9, "qlen_chars": 48, "top1": 0.81, "gap12": 0.07, "probability": 0.93, "escalate": 1}`
  
-Reference profile JSON (artifact next to the head, built by `scripts/build_reference.py`, C):
-`{"version": 1, "n": 22844, "escalation_rate": 0.26, "features": {"qlen_tokens": {"edges": [..], "ref_frac": [..]}, "top1": {...}, "gap12": {...}, "probability": {...}, "qlen_chars": {...}}}`
+Reference profile JSON (`serving/assets/reference.json`, committed to git; built by `scripts/build_reference.py`, C,
+from the val split through the serving ONNX encoder; rebuild when the encoder or champion head changes):
+`{"version": 1, "n": 4035, "escalation_rate": 0.26, "features": {"qlen_tokens": {"edges": [..], "ref_frac": [..]}, "top1": {...}, "gap12": {...}, "probability": {...}, "qlen_chars": {...}}}`
  
 ```python
 def compute_drift(reference: dict, rows: list[dict], psi_alert=0.2, min_features=2, rate_shift=0.10) -> dict:
