@@ -17,3 +17,4 @@ numpy
 openai==3.66.0      # reply.py OpenAI path (only imported when LLM_PROVIDER=openai)
 onnxruntime==1.32.0
 tokenizers==0.21.4
+upstash-redis==1.10.0   # serving/app.py Redis client (only imported when UPSTASH_REDIS_REST_URL/TOKEN are set)

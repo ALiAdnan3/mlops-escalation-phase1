@@ -23,7 +23,7 @@ def test_signatures():
     assert params(tools.run_tool) == ["intent", "escalate", "fields"]
     assert params(tools.create_ticket) == ["redis", "prediction"]
     assert params(head.load_head) == ["redis", "mlflow_client"]
-    assert params(head.Head.score) == ["self", "emb"]
+    assert params(head.Head.score) == ["self", "emb", "query"]   # contract change in 2c: score(emb, query)
     assert params(drift.compute_drift) == ["reference", "rows", "psi_alert", "min_features", "rate_shift"]
     d = inspect.signature(drift.compute_drift).parameters
     assert (d["psi_alert"].default, d["min_features"].default, d["rate_shift"].default) == (0.2, 2, 0.10)
