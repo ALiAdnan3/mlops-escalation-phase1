@@ -9,6 +9,9 @@ Vercel /metrics (Redis-backed global counters) --bearer token, every 60 s--> Pro
                                                                                                                (event "drift-alert" -> retrain.yml)
 ```
 
+The full drift → retrain → promote → canary → rollback sequence is drawn in
+[`docs/architecture.md`](../docs/architecture.md#5-drift--retrain--promote--canary--rollback).
+
 ## Run
 
 ```bash

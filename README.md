@@ -166,6 +166,9 @@ and automatic rollback.
                                                                  → rollback if the canary fails
 ```
 
+Diagrams of every part (request path, model lifecycle, drift loop, deploy pipeline, failure modes):
+[`docs/architecture.md`](docs/architecture.md). When something breaks: [`docs/runbook.md`](docs/runbook.md).
+
 ### API (full shapes in `docs/contracts.md`)
 
 | Route | Purpose |
@@ -209,8 +212,8 @@ python scripts/smoke_test.py --url http://localhost:8000        # the checks CI/
 ```
 
 Production deploys happen only through `cd.yml` (push to `main` after CI passes): it assembles a minimal
-bundle (`scripts/vercel_bundle.py`), deploys it to Vercel, smoke-tests the URL and rolls the deployment back
-if the smoke test fails. The container image is also pushed to GHCR. Details: `docs/ci_cd.md`.
+bundle (`scripts/vercel_bundle.py`), deploys it to Vercel, waits until the production URL serves the new
+deployment, smoke-tests it and restores the previous deployment if the smoke test fails. The container image is also pushed to GHCR. Details: `docs/ci_cd.md`.
 
 ### Gates
 

@@ -13,7 +13,8 @@ PAIRS = dict(ln.split("=", 1) for ln in LINES)
 DEFAULTS = {"LLM_MODEL", "LLM_TIMEOUT_S", "LLM_MAX_OUTPUT_TOKENS", "LLM_DAILY_CAP", "LLM_PER_IP_PER_MIN", "PORT"}
 # set by the code itself, never by the user
 INTERNAL = {"MLFLOW_TRACKING_USERNAME", "MLFLOW_TRACKING_PASSWORD", "USE_TF", "USE_FLAX",
-            "GITHUB_REPOSITORY", "GH_DISPATCH_PAT", "DISPATCH_COOLDOWN_S"}  # last three: monitoring/.env
+            "GITHUB_REPOSITORY", "GH_DISPATCH_PAT", "DISPATCH_COOLDOWN_S",  # these three: monitoring/.env
+            "GITHUB_OUTPUT"}  # set by GitHub Actions
 
 
 def test_every_line_is_plain_key_value():

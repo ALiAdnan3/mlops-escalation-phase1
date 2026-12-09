@@ -163,6 +163,7 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      APP_URL: ${{ vars.APP_URL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: ./.github/actions/pull-serving-assets   # ONNX encoder + tokenizer, else /predict is 503
@@ -205,6 +206,12 @@ jobs:
             exit 1
           fi
           du -sh .vercel/output/functions | tee -a ../../ci-out/vercel_build.log
+      - name: Vercel API access (read-only; cd.yml's wait and rollback need it)
+        if: env.VERCEL_TOKEN != ''
+        run: |
+          mkdir -p ci-out
+          python scripts/vercel_prod.py current 2>&1 | tee ci-out/vercel_api.log
+          [ "${PIPESTATUS[0]}" = 0 ] || echo "::warning::The Vercel token cannot read the production deployment: cd.yml cannot wait for the alias or roll back automatically."
       - name: Detail line
         if: always()
         run: |
@@ -213,6 +220,7 @@ jobs:
           b=$(grep -E "^vercel bundle" ci-out/serving.log | sed 's/^vercel bundle: //; s/ ->.*//')
           f=$(tail -n 1 ci-out/vercel_build.log 2>/dev/null | awk '{print $1}')
           if [ -n "$VERCEL_TOKEN" ]; then v="vercel build: function ${f:-?}"; else v="vercel build skipped (no VERCEL_TOKEN secret)"; fi
+          if grep -q "^production: " ci-out/vercel_api.log 2>/dev/null; then v="$v; vercel api ok"; elif [ -n "$VERCEL_TOKEN" ]; then v="$v; vercel api FAILED"; fi
           echo "${t}; bundle ${b}; ${v}" > ci-out/serving-py312.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
