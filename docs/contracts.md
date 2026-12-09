@@ -120,7 +120,8 @@ Fewer than 50 rows -> `alert: false`, `window_size` shown.
  
 - `python -m src.gate --candidate <head.joblib> --benchmark benchmarks/production.json --out reports/gate.json`
   exit 0 pass, 1 fail, 2 error. (C) B's `ci.yml` calls exactly this.
-- `python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json` (C) registers alias `challenger`.
+- `python -m src.retrain --batch data/drift/feedback_train.parquet --out reports/retrain.json` (C) registers alias `challenger`. Threshold is tuned on `feedback_val.parquet` next to
+  the batch (`--tune` to override); `--dry-run` registers nothing; exit 2 on error.
 - `python -m src.promote --out reports/promotion.json` (C) exit 0 promoted, 1 rejected (not an error).
 - `python -m src.rollback --out reports/rollback.json` (B) restores the previous version in registry + Redis `champion`.
 - `python scripts/check_parity.py` (C) exit 0 pass, 1 fail, 2 inputs missing. B's CI runs it with no flags. It checks the ONNX
