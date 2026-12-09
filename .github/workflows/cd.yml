@@ -88,13 +88,15 @@ jobs:
         id: deploy
         working-directory: build/vercel
         env:
-          VERCEL_ANALYZE_BUILD_OUTPUT: "1"
           # The Python builder reads this from the BUILD process env (not from the pulled .env file),
           # so `vercel build` in CI must get it here; the project setting alone only applies on Vercel.
           VERCEL_SUPPORT_LARGE_FUNCTIONS: "1"
+          # No VERCEL_ANALYZE_BUILD_OUTPUT: that report hard-codes a 250 MB limit and fails the build,
+          # ignoring large functions. We measure the function with du instead.
         run: |
           vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
           vercel build --prod --token="$VERCEL_TOKEN" 2>&1 | tee build.log
+          du -sh .vercel/output/functions | tee size.txt
           url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed: $url"
@@ -117,9 +119,9 @@ jobs:
             echo "## Deploy"
             echo "- Deployment: ${{ steps.deploy.outputs.url || 'not deployed' }}"
             echo "- Production URL: ${APP_URL:-not set (repository variable APP_URL)}"
-            echo "- Function size (VERCEL_ANALYZE_BUILD_OUTPUT):"
+            echo "- Function size (uncompressed, du): $(cut -f1 build/vercel/size.txt 2>/dev/null || echo 'not built')"
             echo '```'
-            grep -iE "size|MB|function" build/vercel/build.log 2>/dev/null | tail -n 15 || echo "no build log"
+            grep -iE "large function|exceeds|error" build/vercel/build.log 2>/dev/null | tail -n 10 || echo "no build log"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
