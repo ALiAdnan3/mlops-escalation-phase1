@@ -207,6 +207,31 @@ def test_smoke_reports_unreachable_service():
     assert smoke_test.main(["--url", f"http://127.0.0.1:{_free_port()}", "--attempts", "1"]) == 1
 
 
+def test_smoke_waits_for_a_late_model(monkeypatch):
+    replies = [(200, {"status": "degraded", "model": None})] * 3 + [(200, {"status": "ok", "model": {"version": "5"}})]
+    calls = []
+
+    def fake(base, method, path, body=None, timeout=30.0):
+        calls.append(path)
+        return replies[min(len(calls) - 1, len(replies) - 1)]
+
+    monkeypatch.setattr(smoke_test, "request", fake)
+    status, health = smoke_test.wait_model("http://x", 200, {"model": None}, model_wait=5, delay=0.01)
+    assert status == 200 and smoke_test.has_model(health) and len(calls) == 4
+
+
+def test_smoke_model_wait_gives_up(monkeypatch):
+    monkeypatch.setattr(smoke_test, "request", lambda *a, **k: (200, {"model": None}))
+    status, health = smoke_test.wait_model("http://x", 200, {"model": None}, model_wait=0.05, delay=0.01)
+    assert status == 200 and not smoke_test.has_model(health)
+    # not up at all: no model wait, the start-up retries already failed
+    assert smoke_test.wait_model("http://x", 0, "refused", model_wait=5, delay=0.01) == (0, "refused")
+
+
+def test_cd_smoke_waits_for_the_model():
+    assert "--model-wait" in (ROOT / ".github/workflows/cd.yml").read_text(encoding="utf-8")
+
+
 def test_check_prediction():
     good = {"escalate": False, "probability": 0.2, "threshold": 0.37, "intent": "track_order",
             "matches": [{}], "model": {"version": "3"}}

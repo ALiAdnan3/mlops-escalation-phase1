@@ -81,7 +81,28 @@ def check_prediction(p: object) -> list[str]:
     return errs
 
 
-def run(base: str, ui: bool = False, attempts: int = 10, delay: float = 3.0) -> list[tuple[str, bool, str]]:
+def has_model(health: object) -> bool:
+    model = health.get("model") if isinstance(health, dict) else None
+    return isinstance(model, dict) and bool(model.get("version"))
+
+
+def wait_model(base: str, status: int, health: object, model_wait: float, delay: float) -> tuple[int, object]:
+    """Keep polling /health while it answers 200 without a model, for up to model_wait seconds.
+
+    A fresh deployment downloads the head from the registry on start-up; DagsHub can take
+    a minute or more, and /health reports 200 "degraded" until then."""
+    deadline = time.monotonic() + model_wait
+    while status == 200 and not has_model(health) and time.monotonic() < deadline:
+        time.sleep(delay)
+        try:
+            status, health = request(base, "GET", "/health")
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+            status, health = 0, str(e)
+    return status, health
+
+
+def run(base: str, ui: bool = False, attempts: int = 10, delay: float = 3.0,
+        model_wait: float = 0.0) -> list[tuple[str, bool, str]]:
     """-> [(check, passed, detail)]"""
     results: list[tuple[str, bool, str]] = []
 
@@ -89,8 +110,9 @@ def run(base: str, ui: bool = False, attempts: int = 10, delay: float = 3.0) -> 
         results.append((name, ok, detail))
 
     status, health = wait_ready(base, attempts, delay)
-    model = health.get("model") if isinstance(health, dict) else None
-    add("GET /health is 200 with a model", status == 200 and isinstance(model, dict) and bool(model.get("version")),
+    if model_wait > 0:
+        status, health = wait_model(base, status, health, model_wait, delay)
+    add("GET /health is 200 with a model", status == 200 and has_model(health),
         f"status={status} body={str(health)[:200]}")
     if status != 200:
         return results  # the service is not up; the other checks would only repeat this failure
@@ -124,9 +146,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ui", action="store_true", help="also check that / serves public/index.html")
     ap.add_argument("--attempts", type=int, default=10, help="retries for /health while the service starts")
     ap.add_argument("--delay", type=float, default=3.0)
+    ap.add_argument("--model-wait", type=float, default=0.0,
+                    help="seconds to keep polling /health while it is up but has no model yet")
     a = ap.parse_args(argv)
 
-    results = run(a.url, ui=a.ui, attempts=a.attempts, delay=a.delay)
+    results = run(a.url, ui=a.ui, attempts=a.attempts, delay=a.delay, model_wait=a.model_wait)
     for name, ok, detail in results:
         print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  ({detail})" if detail else ""))
     failed = sum(not ok for _, ok, _ in results)

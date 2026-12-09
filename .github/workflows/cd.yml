@@ -99,7 +99,9 @@ jobs:
         run: python scripts/vercel_prod.py wait-alias --host "$APP_URL" --deployment "${{ steps.deploy.outputs.url }}" --timeout 180
 
       - name: Smoke test the live service
-        run: python scripts/smoke_test.py --url "${APP_URL:-${{ steps.deploy.outputs.url }}}" --ui --attempts 15 --delay 4
+        # --model-wait: a new deployment downloads the head from DagsHub on start-up (20-90 s seen);
+        # /health is 200 with model null until then, so wait for the model before judging the deploy.
+        run: python scripts/smoke_test.py --url "${APP_URL:-${{ steps.deploy.outputs.url }}}" --ui --attempts 15 --delay 5 --model-wait 240
 
       - name: Roll back to the previous deployment if the smoke test failed
         if: failure() && steps.deploy.outcome == 'success'
