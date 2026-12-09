@@ -1,15 +1,15 @@
 {
   "registered_model": "escalation-model",
-  "version": "5",
+  "version": "1",
   "stage": "Production",
-  "run_id": "1eaf0bf2f04445dc9dd63592cf2a10cb",
-  "run_name": "v2-bge-small-retr+emb-hgb-leaf15-kb200",
+  "run_id": "00de5354675b4b0591df93616ff90b66",
+  "run_name": "v2-bge-small-retr-logreg-C1-kb200",
   "tags": {
     "data_version": "fe396e512f33",
-    "git_sha": "f90e2d356efd8923d2a9eae68395b886eb1411e9",
-    "threshold": "0.357165",
+    "git_sha": "unknown",
+    "threshold": "0.641754",
     "model_kind": "features",
-    "test_f1": "0.9824",
-    "val_f1": "0.9824"
+    "test_f1": "0.8052",
+    "val_f1": "0.8255"
   }
 }

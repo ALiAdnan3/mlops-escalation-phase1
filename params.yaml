@@ -78,21 +78,18 @@ train:
   features_dir: data/features
   kb: data/processed/kb.parquet
   tfidf:
-    ngram_range: [[1, 2]]
+    ngram_range: []                 # DEMO: no text models
     C: [1.0, 10.0]
     min_df: 2
     max_features: 50000
   retrieval:
-    models: [minilm, bge-small]
-    kb: [kb, 200]                   # "kb" = kb.parquet (50/intent); int = seeded sample of <= n/intent from the pool
-    feature_sets: [retr, retr+emb]  # retr+emb also appends the query embedding
+    models: [bge-small]
+    kb: [200]                       # "kb" = kb.parquet (50/intent); int = seeded sample of <= n/intent from the pool
+    feature_sets: [retr]            # DEMO: deliberately degraded model, never merge
     top_k: 5
     loo_mask: group
   classifiers:
-    - {type: logreg, C: 0.1}
     - {type: logreg, C: 1.0}
-    - {type: hgb, max_leaf_nodes: 15, learning_rate: 0.1, max_iter: 200}
-    - {type: hgb, max_leaf_nodes: 31, learning_rate: 0.1, max_iter: 200}
   class_weight: balanced
   threshold_tol: 0.002            # threshold = centre of the val-F1 plateau within this of the max
   champion_model: models/champion.joblib

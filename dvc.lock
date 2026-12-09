@@ -232,26 +232,32 @@ stages:
       hash: md5
       md5: 34998bca9c4772d2ba61b441974dc416
       size: 8260
+      isexec: true
     - path: src/features.py
       hash: md5
       md5: 0655a158ec7311f7847df50c39c91c7b
       size: 10431
+      isexec: true
     - path: src/metrics.py
       hash: md5
       md5: 87dadef396d6ddb5ce07a7bf2acf02ca
       size: 2001
+      isexec: true
     - path: src/modeling.py
       hash: md5
       md5: ec7790681462ad606bc0355cb74b366f
       size: 12255
+      isexec: true
     - path: src/split.py
       hash: md5
       md5: f40207d4b2379440b0e7d85eab994c1d
       size: 6504
+      isexec: true
     - path: src/train.py
       hash: md5
       md5: 93293fb74e745f0189f31af51cc1ce90
       size: 5301
+      isexec: true
     params:
       params.yaml:
         seed: 42
@@ -260,9 +266,7 @@ stages:
           features_dir: data/features
           kb: data/processed/kb.parquet
           tfidf:
-            ngram_range:
-            - - 1
-              - 2
+            ngram_range: []
             C:
             - 1.0
             - 10.0
@@ -270,29 +274,16 @@ stages:
             max_features: 50000
           retrieval:
             models:
-            - minilm
             - bge-small
             kb:
-            - kb
             - 200
             feature_sets:
             - retr
-            - retr+emb
             top_k: 5
             loo_mask: group
           classifiers:
           - type: logreg
-            C: 0.1
-          - type: logreg
             C: 1.0
-          - type: hgb
-            max_leaf_nodes: 15
-            learning_rate: 0.1
-            max_iter: 200
-          - type: hgb
-            max_leaf_nodes: 31
-            learning_rate: 0.1
-            max_iter: 200
           class_weight: balanced
           threshold_tol: 0.002
           champion_model: models/champion.joblib
@@ -305,16 +296,16 @@ stages:
     outs:
     - path: models/champion.joblib
       hash: md5
-      md5: 5bc989cdfa11b98c3afd2b998200ac91
-      size: 1226150
+      md5: e54106721b0b6495c105ca9f7a4a562c
+      size: 2355
     - path: reports/champion.json
       hash: md5
-      md5: 4480f57a1635bdc76e3353986b4700cd
-      size: 736
+      md5: d4121a8d67a33ab37c41fb7b93897b31
+      size: 632
     - path: reports/sweep_results.csv
       hash: md5
-      md5: 708e9678813022587e395f0a37f753f9
-      size: 4520
+      md5: 8282bffd633151e1fe531b697b6f0c4e
+      size: 260
   features:
     cmd: python -m src.features
     deps:
@@ -418,44 +409,52 @@ stages:
       size: 111250
     - path: models/champion.joblib
       hash: md5
-      md5: 5bc989cdfa11b98c3afd2b998200ac91
-      size: 1226150
+      md5: e54106721b0b6495c105ca9f7a4a562c
+      size: 2355
     - path: reports/baseline_metrics.json
       hash: md5
       md5: 5fa9557f7537babd88d21979ba834049
       size: 649
+      isexec: true
     - path: reports/champion.json
       hash: md5
-      md5: 4480f57a1635bdc76e3353986b4700cd
-      size: 736
+      md5: d4121a8d67a33ab37c41fb7b93897b31
+      size: 632
     - path: reports/v1_metrics.json
       hash: md5
       md5: 5db3b28c9865b9b70bd2837dbbf80235
       size: 523
+      isexec: true
     - path: src/baseline.py
       hash: md5
       md5: 34998bca9c4772d2ba61b441974dc416
       size: 8260
+      isexec: true
     - path: src/evaluate.py
       hash: md5
       md5: 605e89b7b0862aadc06eff40a06d3c70
       size: 6076
+      isexec: true
     - path: src/features.py
       hash: md5
       md5: 0655a158ec7311f7847df50c39c91c7b
       size: 10431
+      isexec: true
     - path: src/metrics.py
       hash: md5
       md5: 87dadef396d6ddb5ce07a7bf2acf02ca
       size: 2001
+      isexec: true
     - path: src/modeling.py
       hash: md5
       md5: ec7790681462ad606bc0355cb74b366f
       size: 12255
+      isexec: true
     - path: src/split.py
       hash: md5
       md5: f40207d4b2379440b0e7d85eab994c1d
       size: 6504
+      isexec: true
     params:
       params.yaml:
         evaluate:
@@ -469,9 +468,7 @@ stages:
           features_dir: data/features
           kb: data/processed/kb.parquet
           tfidf:
-            ngram_range:
-            - - 1
-              - 2
+            ngram_range: []
             C:
             - 1.0
             - 10.0
@@ -479,29 +476,16 @@ stages:
             max_features: 50000
           retrieval:
             models:
-            - minilm
             - bge-small
             kb:
-            - kb
             - 200
             feature_sets:
             - retr
-            - retr+emb
             top_k: 5
             loo_mask: group
           classifiers:
           - type: logreg
-            C: 0.1
-          - type: logreg
             C: 1.0
-          - type: hgb
-            max_leaf_nodes: 15
-            learning_rate: 0.1
-            max_iter: 200
-          - type: hgb
-            max_leaf_nodes: 31
-            learning_rate: 0.1
-            max_iter: 200
           class_weight: balanced
           threshold_tol: 0.002
           champion_model: models/champion.joblib
@@ -514,24 +498,24 @@ stages:
     outs:
     - path: reports/comparison.csv
       hash: md5
-      md5: bc8ddd5e8afaf42bbd240ea7d551ee87
-      size: 619
+      md5: eb1302aec34af1b2e1c7c2f2eb98c14a
+      size: 608
     - path: reports/comparison.md
       hash: md5
-      md5: d2c1a081364a1bd9fdc226d6548419df
-      size: 682
+      md5: f305581a3b9c3f735b43d5b14355943d
+      size: 672
     - path: reports/confusion_matrix_test.png
       hash: md5
-      md5: c8a45dcfef787fd001fa9b04a11ad9a2
-      size: 13520
+      md5: 5304d0a8e6f9b81ed865d1a8e56bfed5
+      size: 15280
     - path: reports/pr_curve_test.png
       hash: md5
-      md5: cc63816bc3205f8a3fe3a3bfa8b9debe
-      size: 17775
+      md5: 55ec6ffb59850854259431fb8144beaf
+      size: 26459
     - path: reports/registered_metrics.json
       hash: md5
-      md5: fbf8594d16e8eee9e88b8e4b03ee0fef
-      size: 821
+      md5: 30eea6630ba8c79338935a78bd12e27f
+      size: 751
   register:
     cmd: python -m src.register
     deps:
@@ -562,36 +546,42 @@ stages:
       size: 111250
     - path: models/champion.joblib
       hash: md5
-      md5: 5bc989cdfa11b98c3afd2b998200ac91
-      size: 1226150
+      md5: e54106721b0b6495c105ca9f7a4a562c
+      size: 2355
     - path: reports/registered_metrics.json
       hash: md5
-      md5: fbf8594d16e8eee9e88b8e4b03ee0fef
-      size: 821
+      md5: 30eea6630ba8c79338935a78bd12e27f
+      size: 751
     - path: src/baseline.py
       hash: md5
       md5: 34998bca9c4772d2ba61b441974dc416
       size: 8260
+      isexec: true
     - path: src/features.py
       hash: md5
       md5: 0655a158ec7311f7847df50c39c91c7b
       size: 10431
+      isexec: true
     - path: src/model.py
       hash: md5
       md5: 10673f4be5b0f3e9076fded4190aa517
       size: 8130
+      isexec: true
     - path: src/modeling.py
       hash: md5
       md5: ec7790681462ad606bc0355cb74b366f
       size: 12255
+      isexec: true
     - path: src/register.py
       hash: md5
       md5: 480846934454b60f703694bc2b05cc14
       size: 5620
+      isexec: true
     - path: src/retrieval.py
       hash: md5
       md5: b9e77251ec4307914e075cfafc39aad5
       size: 2618
+      isexec: true
     params:
       params.yaml:
         features:
@@ -625,9 +615,7 @@ stages:
           features_dir: data/features
           kb: data/processed/kb.parquet
           tfidf:
-            ngram_range:
-            - - 1
-              - 2
+            ngram_range: []
             C:
             - 1.0
             - 10.0
@@ -635,29 +623,16 @@ stages:
             max_features: 50000
           retrieval:
             models:
-            - minilm
             - bge-small
             kb:
-            - kb
             - 200
             feature_sets:
             - retr
-            - retr+emb
             top_k: 5
             loo_mask: group
           classifiers:
           - type: logreg
-            C: 0.1
-          - type: logreg
             C: 1.0
-          - type: hgb
-            max_leaf_nodes: 15
-            learning_rate: 0.1
-            max_iter: 200
-          - type: hgb
-            max_leaf_nodes: 31
-            learning_rate: 0.1
-            max_iter: 200
           class_weight: balanced
           threshold_tol: 0.002
           champion_model: models/champion.joblib
@@ -670,9 +645,9 @@ stages:
     outs:
     - path: models/escalation_model.joblib
       hash: md5
-      md5: 65c2d01ef1158283362bc73481254f27
-      size: 12085671
+      md5: 230ed072584b50c312eacb1fcabcb001
+      size: 10861943
     - path: reports/registry.json
       hash: md5
-      md5: c011bb800e0be9e51d3768afd02ec0ab
-      size: 411
+      md5: a3e9c36a69e109acbef0e2859cc421b8
+      size: 373
